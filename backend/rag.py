@@ -1,5 +1,6 @@
 """Chatsift step 3: embeddings, ChromaDB search, and cited answers."""
 import json
+from anonymize import Anonymizer
 import os
 import re
 from datetime import datetime
@@ -31,13 +32,15 @@ def embed(texts: list[str], batch_size: int = 50) -> list[list[float]]:
     return vectors
 
 
-def add_chat(session_id: str, chunks: list[dict]) -> None:
-    """Embed every chunk and store it under this session."""
+
+    def add_chat(session_id: str, chunks: list[dict], anon: Anonymizer) -> None:
+    """Hide names and numbers, embed every chunk, and store it under this session."""
+    texts = [anon.anonymize(c["text"]) for c in chunks]   # only anonymized text leaves the server
     collection = chroma.create_collection(session_id)
     collection.add(
         ids=[c["id"] for c in chunks],
-        documents=[c["text"] for c in chunks],
-        embeddings=embed([c["text"] for c in chunks]),
+        documents=texts,
+        embeddings=embed(texts),
         metadatas=[
             {
                 "message_ids": json.dumps(c["message_ids"]),
@@ -70,13 +73,16 @@ def _label(hit: dict) -> str:
     return f"{hit['start']:%d %b %Y, %H:%M} to {hit['end']:%H:%M}"
 
 
-def answer(session_id: str, question: str, messages: dict, k: int = 4, max_sources: int = 20) -> dict:
+def answer(session_id: str, question: str, messages: dict, anon: Anonymizer,
+           k: int = 4, max_sources: int = 20) -> dict:
     """Answer from the retrieved chunks. Returns {answer, found, sources}."""
-    hits = retrieve(session_id, question, k)
+    safe_question = anon.anonymize(question)          # names in the question are hidden too
+    hits = retrieve(session_id, safe_question, k)
     context = "\n\n".join(f"[{i}] ({_label(h)})\n{h['text']}" for i, h in enumerate(hits, start=1))
 
     prompt = f"""You answer questions about a class group chat using ONLY the chat excerpts below.
 - Each excerpt is a short conversation with its date and time.
+- People appear as "Person 1", "Person 2" and so on. Refer to them the same way.
 - If later messages correct or change an earlier answer, use the latest one.
 - Keep the answer short (under five sentences).
 - Cite the excerpts you used like [1] or [2].
@@ -85,7 +91,7 @@ def answer(session_id: str, question: str, messages: dict, k: int = 4, max_sourc
 CHAT EXCERPTS:
 {context}
 
-QUESTION: {question}
+QUESTION: {safe_question}
 ANSWER:"""
 
     response = client.models.generate_content(model=GEN_MODEL, contents=prompt)
@@ -98,6 +104,7 @@ ANSWER:"""
     cited_numbers = {int(n) for n in re.findall(r"\[(\d+)\]", text)}
     cited = [h for i, h in enumerate(hits, start=1) if i in cited_numbers] or hits
 
+    # Sources come from the ORIGINAL messages, so the user sees real names.
     sources, seen = [], set()
     for h in cited:
         for mid in h["message_ids"]:
@@ -110,9 +117,9 @@ ANSWER:"""
                 "time": f"{msg.timestamp:%d %b %Y, %H:%M}",
                 "text": msg.text,
             })
-    clean_answer = re.sub(r"\s*\[\d+\]", "", text).strip()
-    return {"answer": clean_answer, "found": True, "sources": sources[:max_sources]}
 
+    clean_answer = anon.restore(re.sub(r"\s*\[\d+\]", "", text).strip())
+    return {"answer": clean_answer, "found": True, "sources": sources[:max_sources]}
 
 def delete_session(session_id: str) -> None:
     try:

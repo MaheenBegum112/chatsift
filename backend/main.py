@@ -1,5 +1,5 @@
 import uuid
-
+from anonymize import Anonymizer
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -20,7 +20,8 @@ app.add_middleware(
 
 MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 
-# session_id -> {message id: Message}. In memory, so it resets when the server restarts.
+
+# session_id -> {"messages": {id: Message}, "anon": Anonymizer}
 SESSIONS: dict[str, dict] = {}
 
 
@@ -53,14 +54,15 @@ async def upload(file: UploadFile = File(...), consent: str = Form("false")):
     if not chunks:
         raise HTTPException(status_code=400, detail="This chat has no useful text messages.")
 
+    anon = Anonymizer(messages)
     session_id = str(uuid.uuid4())
     try:
-        rag.add_chat(session_id, chunks)
+        rag.add_chat(session_id, chunks, anon)
     except Exception as e:
         rag.delete_session(session_id)
         raise HTTPException(status_code=502, detail=f"Could not process the chat: {e}")
 
-    SESSIONS[session_id] = {m.id: m for m in messages}
+    SESSIONS[session_id] = {"messages": {m.id: m for m in messages}, "anon": anon}
     return {"session_id": session_id, "messages": len(messages), "chunks": len(chunks)}
 
 
@@ -73,7 +75,7 @@ def ask(req: AskRequest):
         raise HTTPException(status_code=400, detail="Please type a question.")
 
     try:
-        return rag.answer(req.session_id, req.question, session)
+        return rag.answer(req.session_id, req.question, session["messages"], session["anon"])
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"The AI service failed: {e}")
 
