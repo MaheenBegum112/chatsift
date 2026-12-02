@@ -1,10 +1,11 @@
 import uuid
-from anonymize import Anonymizer
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import rag
+from anonymize import Anonymizer
 from chat_parser import parse_chat
 from chunker import chunk_messages
 
@@ -20,8 +21,8 @@ app.add_middleware(
 
 MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 
-
 # session_id -> {"messages": {id: Message}, "anon": Anonymizer}
+# In memory, so it resets when the server restarts.
 SESSIONS: dict[str, dict] = {}
 
 

@@ -1,6 +1,5 @@
 """Chatsift step 3: embeddings, ChromaDB search, and cited answers."""
 import json
-from anonymize import Anonymizer
 import os
 import re
 from datetime import datetime
@@ -8,6 +7,8 @@ from datetime import datetime
 import chromadb
 from dotenv import load_dotenv
 from google import genai
+
+from anonymize import Anonymizer
 
 load_dotenv()
 if not os.getenv("GEMINI_API_KEY"):
@@ -32,8 +33,7 @@ def embed(texts: list[str], batch_size: int = 50) -> list[list[float]]:
     return vectors
 
 
-
-    def add_chat(session_id: str, chunks: list[dict], anon: Anonymizer) -> None:
+def add_chat(session_id: str, chunks: list[dict], anon: Anonymizer) -> None:
     """Hide names and numbers, embed every chunk, and store it under this session."""
     texts = [anon.anonymize(c["text"]) for c in chunks]   # only anonymized text leaves the server
     collection = chroma.create_collection(session_id)
@@ -53,7 +53,7 @@ def embed(texts: list[str], batch_size: int = 50) -> list[list[float]]:
 
 
 def retrieve(session_id: str, question: str, k: int = 4) -> list[dict]:
-    """Return the k chunks closest in meaning to the question."""
+    """Return the k chunks closest in meaning to the (already anonymized) question."""
     collection = chroma.get_collection(session_id)
     q_vec = embed([question])[0]
     res = collection.query(query_embeddings=[q_vec], n_results=min(k, collection.count()))
@@ -120,6 +120,7 @@ ANSWER:"""
 
     clean_answer = anon.restore(re.sub(r"\s*\[\d+\]", "", text).strip())
     return {"answer": clean_answer, "found": True, "sources": sources[:max_sources]}
+
 
 def delete_session(session_id: str) -> None:
     try:
