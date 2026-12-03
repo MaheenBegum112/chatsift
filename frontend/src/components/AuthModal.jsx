@@ -1,7 +1,7 @@
 // src/components/AuthModal.jsx
 // Student authentication modal (Login / Sign Up) in clean modern SaaS styling.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Logo from './Logo.jsx';
 
 export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSuccess }) {
@@ -10,6 +10,13 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setError('');
+    }
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -50,7 +57,7 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-gray-100 relative animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-gray-100 relative">
         {/* Close Button */}
         <button
           type="button"

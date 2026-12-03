@@ -1,8 +1,8 @@
 // src/components/UploadView.jsx
-// Authenticated Upload Screen: Step-by-step export instructions, drag-and-drop file picker, consent, and upload.
+// Authenticated Upload Screen: export guide, sample-chat loader, drag-and-drop file picker, consent, and progress polling.
 
-import { useState, useRef } from 'react';
-import { uploadChat } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
+import { fetchSampleChatFile, getStatus, uploadChat } from '../api.js';
 import ConsentNotice from './ConsentNotice.jsx';
 import Logo from './Logo.jsx';
 
@@ -14,18 +14,41 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export default function UploadView({ user, onUploadSuccess }) {
-  const [file, setFile] = useState(null);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export default function UploadView({ user, preloadedSample = null, onUploadSuccess }) {
+  const [file, setFile] = useState(preloadedSample?.file || null);
+  const [isSampleChat, setIsSampleChat] = useState(Boolean(preloadedSample?.file));
+  const [isLoadingSample, setIsLoadingSample] = useState(false);
   const [consent, setConsent] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [progress, setProgress] = useState(null); // { done, total, messages }
   const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Sync preloaded fake sample chat when triggered from LandingView
+  useEffect(() => {
+    if (preloadedSample?.file) {
+      setFile(preloadedSample.file);
+      setIsSampleChat(true);
+      setValidationError('');
+      setUploadError('');
+    }
+  }, [preloadedSample]);
 
   // Validate incoming .txt file
-  const handleValidateFile = (candidate) => {
+  const handleValidateFile = (candidate, fromSample = false) => {
     setValidationError('');
     setUploadError('');
 
@@ -33,22 +56,46 @@ export default function UploadView({ user, onUploadSuccess }) {
 
     if (!candidate.name.toLowerCase().endsWith('.txt')) {
       setFile(null);
+      setIsSampleChat(false);
       setValidationError('Please select a valid .txt file exported from WhatsApp.');
       return;
     }
 
     if (candidate.size > MAX_FILE_SIZE_BYTES) {
       setFile(null);
+      setIsSampleChat(false);
       setValidationError('File exceeds the 10 MB limit. Export without media or choose a smaller file.');
       return;
     }
 
     setFile(candidate);
+    setIsSampleChat(fromSample);
+  };
+
+  const handleLoadSampleChat = async () => {
+    if (isLoading || isLoadingSample) return;
+    setIsLoadingSample(true);
+    setValidationError('');
+    setUploadError('');
+    try {
+      const sampleFile = await fetchSampleChatFile();
+      if (isMountedRef.current) {
+        handleValidateFile(sampleFile, true);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setUploadError(err.message || 'Could not load the bundled fake sample chat.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoadingSample(false);
+      }
+    }
   };
 
   const handleInputChange = (e) => {
     const selected = e.target.files?.[0];
-    handleValidateFile(selected);
+    handleValidateFile(selected, false);
   };
 
   const handleDragOver = (e) => {
@@ -65,11 +112,12 @@ export default function UploadView({ user, onUploadSuccess }) {
     e.preventDefault();
     setIsDragging(false);
     const dropped = e.dataTransfer.files?.[0];
-    handleValidateFile(dropped);
+    handleValidateFile(dropped, false);
   };
 
   const handleRemoveFile = () => {
     setFile(null);
+    setIsSampleChat(false);
     setValidationError('');
     setUploadError('');
     if (fileInputRef.current) {
@@ -83,22 +131,66 @@ export default function UploadView({ user, onUploadSuccess }) {
 
     setIsLoading(true);
     setUploadError('');
+    setProgress(null);
 
     try {
       const data = await uploadChat(file, consent);
-      onUploadSuccess({
-        sessionId: data.session_id,
-        messages: data.messages,
-        chunks: data.chunks,
+      if (!isMountedRef.current) return;
+
+      const sessionId = data.session_id;
+      const totalMessages = data.messages;
+      const totalChunks = data.chunks;
+      let status = data.status || 'ready';
+
+      setProgress({
+        done: status === 'ready' ? totalChunks : 0,
+        total: totalChunks,
+        messages: totalMessages,
       });
+
+      while (status === 'processing' && isMountedRef.current) {
+        await wait(800);
+        if (!isMountedRef.current) return;
+        const statusData = await getStatus(sessionId);
+        if (!isMountedRef.current) return;
+
+        status = statusData.status;
+        setProgress({
+          done: statusData.done ?? 0,
+          total: statusData.total ?? totalChunks,
+          messages: totalMessages,
+        });
+
+        if (status === 'error') {
+          throw new Error(statusData.error || 'Chat indexing failed on the server.');
+        }
+      }
+
+      if (isMountedRef.current) {
+        onUploadSuccess({
+          sessionId,
+          messages: totalMessages,
+          chunks: totalChunks,
+          isSample: isSampleChat,
+        });
+      }
     } catch (err) {
-      setUploadError(err.message || 'Failed to upload chat. Please try again.');
+      if (isMountedRef.current) {
+        setUploadError(err.message || 'Failed to upload chat. Please try again.');
+      }
     } finally {
-      setIsLoading(false);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+        setProgress(null);
+      }
     }
   };
 
   const isUploadDisabled = !file || !consent || isLoading;
+  const progressPct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+      : 0;
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
@@ -117,6 +209,24 @@ export default function UploadView({ user, onUploadSuccess }) {
 
       {/* Main Upload Box Card */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-200/90 p-6 sm:p-8 space-y-6">
+        {/* Sample Chat Banner & Quick Action */}
+        <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-slate-700">
+            <p className="font-bold text-slate-900">Don&apos;t have a chat export handy?</p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Load our bundled <strong>fake sample class chat</strong> (synthetic students &amp; fake contacts only).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLoadSampleChat}
+            disabled={isLoading || isLoadingSample}
+            className="px-4 py-2 rounded-lg bg-white border border-blue-300 text-blue-700 hover:bg-blue-100 text-xs font-semibold shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            {isLoadingSample ? 'Loading sample...' : 'Try with a sample chat (Fake)'}
+          </button>
+        </div>
+
         {/* Step-by-Step Instructions */}
         <section aria-labelledby="export-guide-title">
           <h2 id="export-guide-title" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
@@ -208,9 +318,16 @@ export default function UploadView({ user, onUploadSuccess }) {
                   TXT
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">
-                    {file.name}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {file.name}
+                    </p>
+                    {isSampleChat && (
+                      <span className="bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
+                        FAKE SAMPLE CHAT
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">
                     {formatFileSize(file.size)}
                   </p>
@@ -253,9 +370,35 @@ export default function UploadView({ user, onUploadSuccess }) {
             </span>
           </label>
 
-          {/* Privacy & WhatsApp Disclaimer Box */}
           <ConsentNotice />
         </section>
+
+        {/* Real Progress Bar when embedding */}
+        {isLoading && (
+          <div
+            className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-2.5"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
+              <span>
+                {progress
+                  ? `Reading & indexing your chat... (${progress.done} / ${progress.total} chunks)`
+                  : 'Uploading and parsing your chat...'}
+              </span>
+              {progress && <span>{progressPct}%</span>}
+            </div>
+            <div className="w-full h-2.5 bg-blue-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-600 rounded-full transition-all duration-300"
+                style={{ width: `${progress ? Math.max(8, progressPct) : 12}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-blue-800/80">
+              Large chats can take 1–2 minutes on the free Gemini embedding quota.
+            </p>
+          </div>
+        )}
 
         {/* Upload Action Button */}
         <div>
@@ -284,7 +427,7 @@ export default function UploadView({ user, onUploadSuccess }) {
                 <span>Reading your chat...</span>
               </>
             ) : (
-              <span>Upload Chat & Start Sifting →</span>
+              <span>Upload Chat &amp; Start Sifting →</span>
             )}
           </button>
         </div>

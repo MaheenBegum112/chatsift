@@ -2,6 +2,7 @@
 // Root application component managing Auth, Landing, Upload, and Ask views in pure React state.
 
 import { useState } from 'react';
+import { USE_MOCK, fetchSampleChatFile } from './api.js';
 import LandingView from './components/LandingView.jsx';
 import UploadView from './components/UploadView.jsx';
 import AskView from './components/AskView.jsx';
@@ -9,16 +10,12 @@ import AuthModal from './components/AuthModal.jsx';
 import Logo from './components/Logo.jsx';
 
 export default function App() {
- 
   const [user, setUser] = useState(null);
-
-  
-  const [currentView, setCurrentView] = useState('landing');
-
-  
+  const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'upload' | 'ask'
   const [session, setSession] = useState(null);
-
-  // Auth Modal state
+  const [preloadedSample, setPreloadedSample] = useState(null);
+  const [isSampleLoading, setIsSampleLoading] = useState(false);
+  const [sampleError, setSampleError] = useState('');
   const [authModal, setAuthModal] = useState({ isOpen: false, mode: 'login' });
 
   const openAuth = (mode = 'login') => {
@@ -29,11 +26,9 @@ export default function App() {
     setAuthModal({ isOpen: false, mode: 'login' });
   };
 
-  // Called when student signs in or registers
   const handleAuthSuccess = (userData) => {
     setUser(userData);
     closeAuth();
-    // After logging in, take them directly to Upload (or Ask if session already exists)
     if (session) {
       setCurrentView('ask');
     } else {
@@ -41,14 +36,13 @@ export default function App() {
     }
   };
 
-  // Sign out user
   const handleSignOut = () => {
     setUser(null);
     setSession(null);
+    setPreloadedSample(null);
     setCurrentView('landing');
   };
 
-  // Navigation handlers
   const handleNavUpload = () => {
     if (!user) {
       openAuth('login');
@@ -68,34 +62,52 @@ export default function App() {
     }
   };
 
-  // Successfully uploaded chat -> move to Ask view
-  const handleUploadSuccess = ({ sessionId, messages, chunks }) => {
-    setSession({ sessionId, messages, chunks });
+  // Load bundled fake sample chat directly from LandingView so visitors can test immediately
+  const handleTrySampleFromLanding = async () => {
+    setIsSampleLoading(true);
+    setSampleError('');
+    try {
+      const sampleFile = await fetchSampleChatFile();
+      if (!user) {
+        setUser({ name: 'Sample Visitor', email: 'visitor@example.edu' });
+      }
+      setPreloadedSample({ file: sampleFile, loadedAt: Date.now() });
+      setCurrentView('upload');
+    } catch (err) {
+      setSampleError(err.message || 'Could not load the sample chat.');
+    } finally {
+      setIsSampleLoading(false);
+    }
+  };
+
+  const handleUploadSuccess = ({ sessionId, messages, chunks, isSample = false }) => {
+    setSession({ sessionId, messages, chunks, isSample });
     setCurrentView('ask');
   };
 
-  // Switch back to upload screen without clearing session
   const handleUploadDifferent = () => {
+    setPreloadedSample(null);
     setCurrentView('upload');
   };
 
-  // "Delete my data" confirmed -> wipe all session state and return to upload screen
   const handleResetAll = () => {
     setSession(null);
+    setPreloadedSample(null);
     setCurrentView('upload');
   };
 
   return (
     <div className="min-h-screen bg-white text-slate-800 flex flex-col font-sans selection:bg-blue-100 selection:text-blue-900">
-      {/* Top Navbar (Exact XportConnect design with Home, About, Login, Register) */}
+      {/* Top Navbar */}
       <nav className="flex justify-between items-center px-6 md:px-16 py-4 bg-white border-b border-gray-100 sticky top-0 z-30 shadow-2xs">
-        {/* Brand Logo */}
-        <div
+        <button
+          type="button"
           onClick={() => setCurrentView('landing')}
-          className="cursor-pointer"
+          className="cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 rounded-xl"
+          aria-label="Go to Chatsift home"
         >
           <Logo size="md" />
-        </div>
+        </button>
 
         {/* Center Nav Links */}
         <div className="hidden sm:flex items-center gap-8 text-sm font-semibold">
@@ -137,7 +149,7 @@ export default function App() {
                 : 'text-slate-300 cursor-not-allowed'
             }`}
           >
-            Q&A Sift
+            Q&amp;A Sift
           </button>
 
           <button
@@ -149,10 +161,14 @@ export default function App() {
           </button>
         </div>
 
-        {/* Right Actions: Login + Register OR User Profile */}
+        {/* Right Actions */}
         <div className="flex items-center gap-3">
+          {USE_MOCK && (
+            <span className="hidden lg:inline-flex bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold px-2.5 py-1 rounded-full">
+              Mock API
+            </span>
+          )}
           {user ? (
-            /* Logged in state */
             <div className="flex items-center gap-2.5">
               <div className="hidden md:flex items-center gap-2 bg-blue-50 text-blue-700 px-3.5 py-1.5 rounded-lg border border-blue-100 text-xs font-semibold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -167,7 +183,6 @@ export default function App() {
               </button>
             </div>
           ) : (
-            /* Logged out state: Exactly like screenshot (Login with arrow, + Register button) */
             <>
               <button
                 type="button"
@@ -200,9 +215,16 @@ export default function App() {
               }
             }}
             onHowItWorks={handleNavAbout}
+            onTrySampleChat={handleTrySampleFromLanding}
+            isSampleLoading={isSampleLoading}
+            sampleError={sampleError}
           />
         ) : currentView === 'upload' ? (
-          <UploadView user={user} onUploadSuccess={handleUploadSuccess} />
+          <UploadView
+            user={user}
+            preloadedSample={preloadedSample}
+            onUploadSuccess={handleUploadSuccess}
+          />
         ) : (
           <AskView
             session={session}
@@ -212,7 +234,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Action Button (Matches bottom-right widget from screenshot) */}
+      {/* Floating Action Button */}
       <button
         type="button"
         onClick={() => {

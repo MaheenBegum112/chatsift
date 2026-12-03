@@ -19,10 +19,10 @@ function formatTimestamp(timeStr) {
 }
 
 export default function SourceList({ sources = [] }) {
-  if (!sources || sources.length === 0) return null;
+  // Always call hooks unconditionally before early returns
+  const [isExpanded, setIsExpanded] = useState((sources?.length || 0) <= 3);
 
-  // Auto-expand if 3 or fewer sources; collapse by default if more than 3
-  const [isExpanded, setIsExpanded] = useState(sources.length <= 3);
+  if (!sources || sources.length === 0) return null;
 
   return (
     <div className="mt-5 pt-4 border-t border-gray-100">

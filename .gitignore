@@ -5,11 +5,25 @@ __pycache__/
 
 # Secrets
 .env
+.env.*
+!.env.example
+!**/.env.example
 
 # Frontend
 node_modules/
 dist/
+.vite/
 
-# Real chat exports (other people's messages)
+# Vector DB, caches, logs, and evaluation outputs
+chroma_db/
+.embedding_cache/
+results_*.csv
+*.jsonl
+
+# Real chat exports (keep sample_data/ and requirements*.txt tracked)
 *.txt
-!requirements.txt
+!requirements*.txt
+!sample_data/
+!sample_data/**
+!frontend/public/sample_data/
+!frontend/public/sample_data/**

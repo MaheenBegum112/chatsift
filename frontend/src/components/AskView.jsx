@@ -6,8 +6,8 @@ import { askQuestion, deleteData } from '../api.js';
 import AnswerCard from './AnswerCard.jsx';
 
 const EXAMPLE_QUESTIONS = [
-  'When is the assignment due?',
-  'What topics are in the exam?',
+  'When is the DBMS assignment due?',
+  'What topics are in the DBMS mid-sem exam?',
   'Who shared the Unit 3 notes?',
 ];
 
@@ -19,6 +19,7 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const inputRef = useRef(null);
   const scrollEndRef = useRef(null);
@@ -53,6 +54,9 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
       };
       setConversation((prev) => [...prev, newCard]);
     } catch (err) {
+      if (err.status === 404) {
+        setSessionExpired(true);
+      }
       const failedCard = {
         id: entryId,
         question: text,
@@ -80,6 +84,10 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
   };
 
   const handleRetryQuestion = (failedQuestion) => {
+    if (sessionExpired) {
+      onResetAll();
+      return;
+    }
     handleAsk(failedQuestion);
   };
 
@@ -92,12 +100,19 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
       setShowDeleteModal(false);
       onResetAll();
     } catch (err) {
+      // If session already expired (404), resetting local state still makes sense
+      if (err.status === 404) {
+        setShowDeleteModal(false);
+        onResetAll();
+        return;
+      }
       setDeleteError(err.message || 'Failed to delete chat data. Please try again.');
       setIsDeleting(false);
     }
   };
 
-  const messageCount = session.messages?.toLocaleString() || session.messages || 0;
+  const messageCount = session?.messages != null ? Number(session.messages).toLocaleString() : '0';
+  const chunkCount = session?.chunks != null ? Number(session.chunks).toLocaleString() : '0';
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col min-h-screen">
@@ -105,9 +120,16 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
       <header className="mb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-              <span className="text-blue-600">📊</span> Chat loaded: {messageCount} messages
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+                <span className="text-blue-600">📊</span> Chat loaded: {messageCount} messages
+              </h1>
+              {session?.isSample && (
+                <span className="bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                  FAKE SAMPLE CHAT
+                </span>
+              )}
+            </div>
             <p className="text-sm text-slate-500 mt-1">
               Ask natural language questions to search through your class group chat with exact original message citations.
             </p>
@@ -134,6 +156,25 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
           </div>
         </div>
 
+        {/* Session Expired Banner */}
+        {sessionExpired && (
+          <div
+            role="alert"
+            className="mb-5 rounded-xl bg-amber-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-amber-900"
+          >
+            <p className="font-medium">
+              This chat session is no longer on the server (it may have expired or the server restarted). Please re-upload your chat.
+            </p>
+            <button
+              type="button"
+              onClick={onResetAll}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shrink-0 cursor-pointer"
+            >
+              Upload Chat Again
+            </button>
+          </div>
+        )}
+
         {/* 3 Stats Overview Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
           <div className="bg-white rounded-2xl shadow-xs border border-gray-200/80 p-5 sm:p-6">
@@ -143,15 +184,15 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
             <p className="text-3xl sm:text-4xl font-extrabold text-blue-600 mt-2">
               {messageCount}
             </p>
-            <p className="text-xs text-slate-400 mt-1">all indexed WhatsApp messages</p>
+            <p className="text-xs text-slate-400 mt-1">parsed WhatsApp messages</p>
           </div>
 
           <div className="bg-white rounded-2xl shadow-xs border border-gray-200/80 p-5 sm:p-6">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Semantic Chunks
+              Conversation Chunks
             </span>
             <p className="text-3xl sm:text-4xl font-extrabold text-emerald-600 mt-2">
-              {session.chunks || 0}
+              {chunkCount}
             </p>
             <p className="text-xs text-slate-400 mt-1">indexed for AI retrieval</p>
           </div>
@@ -161,12 +202,18 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
               Session Status
             </span>
             <div className="flex items-center gap-2 mt-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <p className="text-2xl sm:text-3xl font-extrabold text-amber-500">
-                Active
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  sessionExpired ? 'bg-red-500' : 'bg-emerald-500 animate-pulse'
+                }`}
+              ></span>
+              <p className={`text-2xl sm:text-3xl font-extrabold ${sessionExpired ? 'text-red-600' : 'text-amber-500'}`}>
+                {sessionExpired ? 'Expired' : 'Active'}
               </p>
             </div>
-            <p className="text-xs text-slate-400 mt-1">Session ID: {session.sessionId}</p>
+            <p className="text-xs text-slate-400 mt-1 truncate">
+              {session?.isSample ? 'Fake demo chat' : 'In-memory session'}
+            </p>
           </div>
         </div>
       </header>
@@ -244,7 +291,7 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
               key={idx}
               type="button"
               onClick={() => handleChipClick(chip)}
-              disabled={isLoading}
+              disabled={isLoading || sessionExpired}
               className="whitespace-nowrap px-3.5 py-1.5 rounded-full bg-slate-50 border border-gray-200 text-slate-700 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/50 text-xs font-semibold transition shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:opacity-50 cursor-pointer"
             >
               {chip}
@@ -259,16 +306,16 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            disabled={isLoading}
+            disabled={isLoading || sessionExpired}
             placeholder="Ask a question about your chat (e.g. When is the DBMS assignment due?)"
             aria-label="Ask a question about your class chat"
             className="w-full bg-slate-50 border border-gray-300 rounded-xl pl-4 pr-24 py-3.5 text-sm text-slate-900 placeholder-slate-400 shadow-2xs focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100 disabled:cursor-not-allowed transition"
           />
           <button
             type="submit"
-            disabled={isLoading || !question.trim()}
+            disabled={isLoading || sessionExpired || !question.trim()}
             className={`absolute right-1.5 px-5 py-2.5 rounded-lg font-semibold text-xs sm:text-sm text-white transition focus:outline-none focus:ring-2 focus:ring-blue-400 ${
-              isLoading || !question.trim()
+              isLoading || sessionExpired || !question.trim()
                 ? 'bg-blue-300 text-white/80 cursor-not-allowed'
                 : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-sm cursor-pointer'
             }`}

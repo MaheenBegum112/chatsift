@@ -1,0 +1,151 @@
+10/11/2026, 9:00 am - Messages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.
+10/11/2026, 9:01 am - Asha created group "CS Sem 4 Official (Fake Sample)"
+10/11/2026, 9:05 am - Asha: Hey everyone, welcome to the Sem 4 group! Let's keep assignment dates and notes updated here.
+10/11/2026, 9:06 am - Ravi: ok
+10/11/2026, 9:06 am - Priya: thanks!
+10/11/2026, 9:07 am - Kabir: 👍
+10/11/2026, 9:10 am - Rohan: Anyone knows when the DBMS assignment 2 is due?
+10/11/2026, 9:12 am - Meera: I think sir said Wednesday 19 Nov during yesterday's lecture
+10/11/2026, 9:13 am - Rohan: ok thanks
+10/11/2026, 9:15 am - Vikram: Wait, did he say SQL queries or ER diagram for assignment 2?
+10/11/2026, 9:18 am - Asha: ER diagram + normalization up to 3NF. Portal link is on LMS.
+10/11/2026, 9:20 am - Vikram: Got it
+10/11/2026, 11:30 am - Priya: Does anyone have Unit 3 DBMS notes? I missed Friday's class
+10/11/2026, 11:32 am - Kabir: <Media omitted>
+10/11/2026, 11:33 am - Kabir: Wait sorry wrong file lol
+10/11/2026, 11:35 am - Meera: I uploaded Unit 3 DBMS notes (Normalization, 1NF, 2NF, 3NF, BCNF, and lossless joins) to the class Drive folder under DBMS/Unit3.
+10/11/2026, 11:36 am - Priya: Thank you so much Meera!
+10/11/2026, 11:37 am - Rohan: haan thanks Meera
+10/11/2026, 2:00 pm - Ravi: Guys OS lab viva kab hai?
+10/11/2026, 2:04 pm - Neha: OS lab viva is on Monday 24 Nov at 10:00 am in Lab 2.
+10/11/2026, 2:05 pm - Ravi: Roll numbers 1 to 30 or everyone?
+10/11/2026, 2:08 pm - Neha: Batch A (roll 1-30) at 10:00 am, Batch B (roll 31-60) at 2:00 pm.
+10/11/2026, 2:09 pm - Ravi: ok
+10/11/2026, 2:10 pm - Kabir: 👍
+11/11/2026, 10:15 am - Asha: Update on DBMS assignment 2: I just asked Prof. Verma after class. It is NOT due Wednesday 19 Nov anymore.
+11/11/2026, 10:16 am - Asha: Correction: DBMS assignment 2 deadline is extended to Friday 21 Nov, 11:59 pm on the LMS portal.
+11/11/2026, 10:17 am - Meera: Oh nice! Two extra days
+11/11/2026, 10:18 am - Rohan: Sir confirmed no further extension after Friday?
+11/11/2026, 10:20 am - Asha: Yes, sir confirmed no extension after Friday 21 Nov. Also submit PDF only, not docx.
+11/11/2026, 10:21 am - Vikram: thanks
+11/11/2026, 10:22 am - Priya: accha ok
+11/11/2026, 4:00 pm - Kabir: What is the syllabus for the DBMS mid-sem exam?
+11/11/2026, 4:05 pm - Meera: Units 1, 2, and 3: ER modeling, Relational Algebra, SQL Joins, and Normalization up to BCNF. Transactions (Unit 4) is NOT included.
+11/11/2026, 4:06 pm - Kabir: Pakka Unit 4 nahi aa raha?
+11/11/2026, 4:07 pm - Meera: Haan, sir wrote Units 1-3 only on the board.
+11/11/2026, 4:08 pm - Kabir: thx
+12/11/2026, 9:30 am - Neha: Guys when is the Computer Networks (CN) mid-sem exam?
+12/11/2026, 9:34 am - Vikram: CN mid-sem is on Tuesday 25 Nov, 9:30 am to 11:00 am.
+12/11/2026, 9:35 am - Neha: Which room?
+12/11/2026, 9:37 am - Vikram: Notice board says Room 204.
+12/11/2026, 9:38 am - Neha: ok thank you
+12/11/2026, 1:15 pm - Priya: Anyone going to the canteen?
+12/11/2026, 1:16 pm - Rohan: lol no I have extra lab
+12/11/2026, 1:17 pm - Ravi: hmm
+12/11/2026, 5:00 pm - Asha: Important: CN mid-sem room has been changed! It is shifted from Room 204 to Room 308 (Academic Block B).
+12/11/2026, 5:02 pm - Vikram: Oh thanks for updating!
+12/11/2026, 5:03 pm - Neha: Date and time still Tuesday 25 Nov 9:30 am?
+12/11/2026, 5:04 pm - Asha: Yes, Tuesday 25 Nov 9:30 am to 11:00 am, only the room changed to 308.
+12/11/2026, 5:05 pm - Priya: 👍
+13/11/2026, 10:00 am - Rohan: Hey, what's the CR's email for submitting medical leave forms?
+13/11/2026, 10:03 am - Asha: You can email leave requests to cr.sem4demo@example.edu or message me at +91 90000 12345.
+13/11/2026, 10:05 am - Rohan: Thanks Asha!
+13/11/2026, 10:06 am - Kabir: ok
+13/11/2026, 3:20 pm - Meera: Did anyone note the Operating Systems assignment 1 topics?
+13/11/2026, 3:24 pm - Ravi: CPU scheduling algorithms: FCFS, SJF, Round Robin numericals, and deadlock banker's algorithm.
+13/11/2026, 3:25 pm - Meera: Due date?
+13/11/2026, 3:27 pm - Ravi: Handwritten submission in Thursday's tutorial class (27 Nov).
+13/11/2026, 3:28 pm - Meera: Handwritten?!
+13/11/2026, 3:29 pm - Ravi: Haan bhai, ma'am specifically said handwritten on A4 sheets, no printouts.
+13/11/2026, 3:30 pm - Meera: ok
+14/11/2026, 11:00 am - Kabir: Guys CN practical file mein kitne experiments likhne hain?
+14/11/2026, 11:04 am - Vikram: First 6 experiments (Wireshark packet capture, Socket programming TCP/UDP, Subnetting, CRC, Routing simulation, HTTP client).
+14/11/2026, 11:05 am - Kabir: Index page sign karwana hai kya?
+14/11/2026, 11:07 am - Vikram: Yes, get the index signed by the TA before 26 Nov.
+14/11/2026, 11:08 am - Kabir: thanks!
+14/11/2026, 6:45 pm - Priya: Someone shared Discrete Maths PYQs in the morning, can you resend?
+14/11/2026, 6:50 pm - Neha: <Media omitted>
+14/11/2026, 6:51 pm - Neha: Uploaded the 2023 and 2024 Discrete Maths previous year question papers to the Drive folder under DM/PYQs.
+14/11/2026, 6:52 pm - Priya: ty!
+14/11/2026, 6:53 pm - Rohan: 👍
+15/11/2026, 9:10 am - Ravi: Is tomorrow's DBMS extra class at 10 am or 11 am?
+15/11/2026, 9:15 am - Asha: Initially sir said 10 am, then moved it to 11:00 am in LT-1 because of the seminar.
+15/11/2026, 9:16 am - Ravi: accha ok, 11 am LT-1.
+15/11/2026, 9:17 am - Kabir: haan
+15/11/2026, 2:30 pm - Vikram: What is the passing criteria or internal marks split for DBMS?
+15/11/2026, 2:35 pm - Meera: Mid-sem is 30 marks, assignments + quiz are 20 marks, and end-sem is 50 marks. Need 40/100 overall to pass.
+15/11/2026, 2:36 pm - Vikram: Got it, thanks!
+16/11/2026, 11:20 am - Rohan: Bhai DBMS quiz 2 kab hai?
+16/11/2026, 11:24 am - Asha: DBMS Quiz 2 is on Wednesday 26 Nov during the regular 2:00 pm lecture. Syllabus is SQL Joins and Nested Queries only.
+16/11/2026, 11:25 am - Rohan: Offline ya Google Form?
+16/11/2026, 11:27 am - Asha: Offline pen-and-paper in class, 15 minutes MCQ.
+16/11/2026, 11:28 am - Rohan: ok thanks
+16/11/2026, 7:00 pm - Neha: Did ma'am announce the mini project team size for Software Engineering?
+16/11/2026, 7:04 pm - Priya: Initially it was 3 members, wait let me check the latest circular.
+16/11/2026, 7:08 pm - Priya: Correction: SE mini project team size is now 3 to 4 students per group. Topic proposal form is due 30 Nov.
+16/11/2026, 7:10 pm - Neha: Can teams be cross-section (Section A + Section B)?
+16/11/2026, 7:12 pm - Priya: No, ma'am said all members must be from the same lab batch.
+16/11/2026, 7:13 pm - Neha: ok
+17/11/2026, 9:00 am - Kabir: Anyone know the library timing during exam week?
+17/11/2026, 9:05 am - Vikram: Central library stays open from 8:00 am to 11:00 pm during exam week (bring your student ID card).
+17/11/2026, 9:06 am - Kabir: thx!
+17/11/2026, 12:15 pm - Ravi: Guys scholarship form verification desk kahan laga hai?
+17/11/2026, 12:20 pm - Asha: Admin Block Room 105, between 10:30 am and 1:30 pm till 28 Nov. Carry Aadhaar copy and fee receipt.
+17/11/2026, 12:21 pm - Ravi: thanks Asha
+17/11/2026, 4:40 pm - Meera: Who is taking the OS tutorial tomorrow, TA or Prof. Nair?
+17/11/2026, 4:45 pm - Neha: Prof. Nair is at a conference, so TA Siddharth is taking tomorrow's OS tutorial and collecting doubts on Banker's algorithm.
+17/11/2026, 4:46 pm - Meera: ok
+18/11/2026, 10:10 am - Rohan: Wait, in DBMS assignment 2 do we need to attach SQL output screenshots too?
+18/11/2026, 10:14 am - Meera: Yes! Part A is ER diagram, Part B is 3NF normalization steps, and Part C requires MySQL query screenshots in the same PDF.
+18/11/2026, 10:15 am - Rohan: Oh good thing I asked, almost skipped screenshots!
+18/11/2026, 10:16 am - Priya: lol same
+18/11/2026, 3:00 pm - Kabir: What is the DBMS mid-sem exam date?
+18/11/2026, 3:04 pm - Asha: DBMS mid-sem is on Thursday 27 Nov, 2:00 pm to 3:30 pm in Hall A.
+18/11/2026, 3:05 pm - Kabir: Wait 27 Nov ko OS assignment bhi submit karna hai na?
+18/11/2026, 3:07 pm - Ravi: Haan OS tutorial is at 10 am, DBMS exam is at 2 pm.
+18/11/2026, 3:08 pm - Kabir: ok
+18/11/2026, 8:30 pm - Priya: Does anyone have the link for the Git & Linux workshop?
+18/11/2026, 8:35 pm - Vikram: Coding club is hosting the Git & Linux workshop on Saturday 29 Nov at 4:00 pm in Auditorium 2. Registration closes 27 Nov.
+18/11/2026, 8:36 pm - Priya: thanks!
+19/11/2026, 9:15 am - Neha: Reminder: Lab 2 computers have PostgreSQL installed, not MySQL, so test your queries at home if needed.
+19/11/2026, 9:17 am - Rohan: Good to know!
+19/11/2026, 9:18 am - Ravi: 👍
+19/11/2026, 1:40 pm - Asha: Hey everyone, quick update on DBMS assignment 2 again — Prof. Verma noticed LMS maintenance on Friday evening.
+19/11/2026, 1:42 pm - Asha: Final deadline for DBMS assignment 2 is now Saturday 22 Nov, 6:00 pm on the LMS portal.
+19/11/2026, 1:43 pm - Meera: Wait so Saturday 22 Nov 6 pm final hai?
+19/11/2026, 1:45 pm - Asha: Yes! Saturday 22 Nov, 6:00 pm is the final hard deadline.
+19/11/2026, 1:46 pm - Kabir: 🎉
+19/11/2026, 1:47 pm - Priya: thank you!
+20/11/2026, 10:00 am - Vikram: What chapters are in the Computer Networks (CN) mid-sem?
+20/11/2026, 10:04 am - Neha: Application Layer (HTTP, DNS), Transport Layer (TCP/UDP, congestion control), and IPv4 Subnetting. Routing algorithms are NOT in mid-sem.
+20/11/2026, 10:05 am - Vikram: ok thanks
+20/11/2026, 2:15 pm - Rohan: Anyone got the guest lecture attendance sheet signed?
+20/11/2026, 2:18 pm - Ravi: Attendance was marked via the QR code at the end of the talk.
+20/11/2026, 2:19 pm - Rohan: oh ok
+20/11/2026, 5:30 pm - Meera: Remember to bring a non-programmable scientific calculator for CN subnetting and OS numericals. Programmable calculators are not allowed in the exam hall.
+20/11/2026, 5:32 pm - Priya: Thanks for the reminder!
+20/11/2026, 5:33 pm - Kabir: ok
+21/11/2026, 11:00 am - Asha: If anyone still needs help with LMS portal login issues, contact IT helpdesk at it.helpdesk@example.edu or call +91 90000 54321 before 4 pm.
+21/11/2026, 11:02 am - Rohan: My LMS is working now, thanks!
+21/11/2026, 11:03 am - Ravi: 👍
+21/11/2026, 4:00 pm - Neha: This message was deleted
+21/11/2026, 4:05 pm - Priya: All the best for exams next week everyone!
+21/11/2026, 4:06 pm - Meera: All the best!
+21/11/2026, 4:07 pm - Vikram: Same to you all!
+21/11/2026, 4:08 pm - Kabir: 👍
+
+21/11/2026, 6:00 pm - Rohan: Wait, is tomorrow's DBMS tutorial cancelled or happening?
+21/11/2026, 6:04 pm - Asha: Cancelled because of LMS maintenance prep. Next DBMS tutorial is on Monday 24 Nov at 3:00 pm.
+21/11/2026, 6:05 pm - Rohan: ok thanks
+21/11/2026, 6:10 pm - Kabir: Anyone knows if hostel Wi-Fi maintenance is tonight?
+21/11/2026, 6:14 pm - Vikram: Yes, from 11:30 pm to 1:00 am tonight per the warden's notice.
+21/11/2026, 6:15 pm - Kabir: 👍
+21/11/2026, 7:00 pm - Meera: Also remember OS practical submission includes the C code printout + output screenshots stapled together.
+21/11/2026, 7:02 pm - Ravi: Wait sir said handwritten only for OS assignment 1, right?
+21/11/2026, 7:04 pm - Meera: Yes! Assignment 1 is handwritten on A4 sheets, whereas the OS lab practical file needs C code printouts.
+21/11/2026, 7:05 pm - Ravi: accha got it, thanks!
+21/11/2026, 8:00 pm - Priya: Anyone has the Discrete Maths Unit 4 graph theory slides?
+21/11/2026, 8:03 pm - Neha: Uploaded DM Unit 4 slides (Eulerian, Hamiltonian paths, Planar graphs) to DM/Unit4 in the shared Drive.
+21/11/2026, 8:04 pm - Priya: Thank you Neha!
+21/11/2026, 8:05 pm - Vikram: thx
+21/11/2026, 8:06 pm - Kabir: haan thank you!

@@ -4,25 +4,99 @@
 const USE_MOCK = import.meta.env?.VITE_USE_MOCK !== "false";
 const BASE_URL = import.meta.env?.VITE_API_URL || "http://localhost:8000";
 
-// Latency simulation helper for mock calls
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Track mock session progress in memory when VITE_USE_MOCK !== "false"
+const mockProgress = new Map();
+
+function createApiError(message, { status = null, isNetworkError = false } = {}) {
+  const err = new Error(message);
+  err.status = status;
+  err.isNetworkError = isNetworkError;
+  return err;
+}
+
+async function requestJson(path, options = {}, fallbackPrefix = "Request failed") {
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, options);
+  } catch {
+    throw createApiError(
+      `Cannot reach the Chatsift backend at ${BASE_URL}. Make sure the server is running and try again.`,
+      { isNetworkError: true }
+    );
+  }
+
+  if (!response.ok) {
+    let errorMsg = `${fallbackPrefix} (${response.status})`;
+    try {
+      const data = await response.json();
+      if (typeof data?.detail === "string") {
+        errorMsg = data.detail;
+      } else if (typeof data?.message === "string") {
+        errorMsg = data.message;
+      }
+    } catch {
+      try {
+        const text = await response.text();
+        if (text) errorMsg = text;
+      } catch {
+        // Ignore secondary read failure
+      }
+    }
+
+    if (response.status === 404 && !errorMsg.toLowerCase().includes("session")) {
+      errorMsg = "Session not found or expired. Please upload your chat again.";
+    } else if (response.status === 409 && !errorMsg.toLowerCase().includes("process")) {
+      errorMsg = "Your chat is still being processed. Please wait until indexing finishes.";
+    }
+
+    throw createApiError(errorMsg, { status: response.status });
+  }
+
+  return await response.json();
+}
+
+/**
+ * Fetches the bundled fake sample WhatsApp chat from public/sample_data/fake_class_chat.txt
+ * and wraps it in a browser File object.
+ */
+export async function fetchSampleChatFile() {
+  let response;
+  try {
+    response = await fetch("/sample_data/fake_class_chat.txt");
+  } catch {
+    throw createApiError("Could not load the sample chat file.", { isNetworkError: true });
+  }
+  if (!response.ok) {
+    throw createApiError(`Failed to load sample chat (${response.status}).`, {
+      status: response.status,
+    });
+  }
+  const text = await response.text();
+  return new File([text], "fake_class_chat.txt", { type: "text/plain" });
+}
 
 /**
  * 1) uploadChat(file, consent)
  * Uploads a WhatsApp chat export (.txt) with user consent.
- *
- * Real: POST {BASE_URL}/upload as multipart/form-data with fields `file` and `consent` ("true").
- * Response: { session_id: string, messages: number, chunks: number }
- *
- * Mock: wait ~1.2s, return { session_id: "demo-123", messages: 1840, chunks: 212 }
+ * Returns { session_id, messages, chunks, status }.
  */
 export async function uploadChat(file, consent) {
   if (USE_MOCK) {
-    await delay(1200);
+    await delay(500);
+    let lineCount = 150;
+    if (file && typeof file.text === "function") {
+      const content = await file.text();
+      lineCount = content.split(/\r?\n/).filter((line) => line.trim().length > 0).length || 1;
+    }
+    const chunkCount = Math.max(1, Math.ceil(lineCount / 5));
+    mockProgress.set("demo-123", { step: 0, total: chunkCount });
     return {
       session_id: "demo-123",
-      messages: 1840,
-      chunks: 212,
+      messages: lineCount,
+      chunks: chunkCount,
+      status: "processing",
     };
   }
 
@@ -30,41 +104,50 @@ export async function uploadChat(file, consent) {
   formData.append("file", file);
   formData.append("consent", consent ? "true" : "false");
 
-  const response = await fetch(`${BASE_URL}/upload`, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!response.ok) {
-    let errorMsg = `Upload failed (${response.status})`;
-    try {
-      const data = await response.json();
-      errorMsg = data.detail || data.message || errorMsg;
-    } catch {
-      const text = await response.text();
-      if (text) errorMsg = text;
-    }
-    throw new Error(errorMsg);
-  }
-
-  return await response.json();
+  return await requestJson(
+    "/upload",
+    {
+      method: "POST",
+      body: formData,
+    },
+    "Upload failed"
+  );
 }
 
 /**
- * 2) askQuestion(sessionId, question)
+ * 2) getStatus(sessionId)
+ * Polls indexing progress: { status: "processing" | "ready" | "error", done, total, error? }.
+ */
+export async function getStatus(sessionId) {
+  if (USE_MOCK) {
+    await delay(400);
+    const entry = mockProgress.get(sessionId) || { step: 1, total: 10 };
+    entry.step += 1;
+    if (entry.step >= 2) {
+      return {
+        status: "ready",
+        done: entry.total,
+        total: entry.total,
+      };
+    }
+    return {
+      status: "processing",
+      done: Math.max(1, Math.floor(entry.total / 2)),
+      total: entry.total,
+    };
+  }
+
+  return await requestJson(
+    `/status/${encodeURIComponent(sessionId)}`,
+    { method: "GET" },
+    "Failed to check upload status"
+  );
+}
+
+/**
+ * 3) askQuestion(sessionId, question)
  * Asks a natural language question against the indexed chat.
- *
- * Real: POST {BASE_URL}/ask, JSON body { session_id, question }
- * Response: {
- *   answer: string,
- *   found: boolean,
- *   sources: [ { sender: string, time: string, text: string } ]
- * }
- *
- * Mock: wait ~800ms.
- * - If question contains "dbms" or "assignment": return found:true, answer, and 2 sources (Asha, Ravi).
- * - If question contains "error": throw Error("Mock server error").
- * - Otherwise: return found:false, answer "I couldn't find this in the chat.", sources: [].
+ * Returns { answer, found, sources: [ { sender, time, text } ] }.
  */
 export async function askQuestion(sessionId, question) {
   if (USE_MOCK) {
@@ -73,23 +156,23 @@ export async function askQuestion(sessionId, question) {
     const q = (question || "").toLowerCase();
 
     if (q.includes("error")) {
-      throw new Error("Mock server error");
+      throw createApiError("Mock server error", { status: 502 });
     }
 
     if (q.includes("dbms") || q.includes("assignment")) {
       return {
-        answer: "The DBMS assignment is due on Friday, 22 Nov.",
+        answer: "The DBMS assignment 2 deadline is Saturday 22 Nov, 6:00 pm on the LMS portal.",
         found: true,
         sources: [
           {
             sender: "Asha",
-            time: "2024-11-18 21:14",
-            text: "DBMS assignment due Friday, submit on the portal",
+            time: "2026-11-19 13:42",
+            text: "Final deadline for DBMS assignment 2 is now Saturday 22 Nov, 6:00 pm on the LMS portal.",
           },
           {
-            sender: "Ravi",
-            time: "2024-11-18 21:20",
-            text: "Sir confirmed no extension",
+            sender: "Asha",
+            time: "2026-11-19 13:45",
+            text: "Yes! Saturday 22 Nov, 6:00 pm is the final hard deadline.",
           },
         ],
       };
@@ -102,64 +185,40 @@ export async function askQuestion(sessionId, question) {
     };
   }
 
-  const response = await fetch(`${BASE_URL}/ask`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
+  return await requestJson(
+    "/ask",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        session_id: sessionId,
+        question,
+      }),
     },
-    body: JSON.stringify({
-      session_id: sessionId,
-      question,
-    }),
-  });
-
-  if (!response.ok) {
-    let errorMsg = `Failed to get answer (${response.status})`;
-    try {
-      const data = await response.json();
-      errorMsg = data.detail || data.message || errorMsg;
-    } catch {
-      const text = await response.text();
-      if (text) errorMsg = text;
-    }
-    throw new Error(errorMsg);
-  }
-
-  return await response.json();
+    "Failed to get answer"
+  );
 }
 
 /**
- * 3) deleteData(sessionId)
- * Removes chat session data from the server.
- *
- * Real: DELETE {BASE_URL}/data/{sessionId}
- * Response: { deleted: true }
- *
- * Mock: wait ~400ms, return { deleted: true }
+ * 4) deleteData(sessionId)
+ * Removes chat session data from the server (idempotent).
  */
 export async function deleteData(sessionId) {
   if (USE_MOCK) {
     await delay(400);
+    mockProgress.delete(sessionId);
     return { deleted: true };
   }
 
-  const response = await fetch(`${BASE_URL}/data/${encodeURIComponent(sessionId)}`, {
-    method: "DELETE",
-  });
-
-  if (!response.ok) {
-    let errorMsg = `Failed to delete data (${response.status})`;
-    try {
-      const data = await response.json();
-      errorMsg = data.detail || data.message || errorMsg;
-    } catch {
-      const text = await response.text();
-      if (text) errorMsg = text;
-    }
-    throw new Error(errorMsg);
-  }
-
-  return await response.json();
+  return await requestJson(
+    `/data/${encodeURIComponent(sessionId)}`,
+    {
+      method: "DELETE",
+    },
+    "Failed to delete data"
+  );
 }
 
 export { USE_MOCK, BASE_URL };
