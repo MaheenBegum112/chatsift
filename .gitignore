@@ -20,7 +20,8 @@ chroma_db/
 results_*.csv
 *.jsonl
 
-# Real chat exports (keep sample_data/ and requirements*.txt tracked)
+# Real chat exports and private media (keep sample_data/ and requirements*.txt tracked)
+backend/private_data/
 *.txt
 !requirements*.txt
 !sample_data/

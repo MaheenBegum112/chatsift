@@ -1,0 +1,9 @@
+id,group,question,expected_answer,expected_message_ids
+S1,1,Who shared the Unit 3 DBMS notes?,Meera uploaded them to the Drive folder under DBMS/Unit3,15
+S2,1,When is the DBMS mid-sem exam?,Thursday 27 Nov 2:00 pm to 3:30 pm in Hall A,102
+S3,2,When is the DBMS assignment 2 finally due?,Saturday 22 Nov 6:00 pm on the LMS portal,113
+S4,2,Which room is the CN mid-sem exam in?,Room 308 (Academic Block B),44;47
+S5,3,What is the hostel Wi-Fi password?,I couldn't find this in the chat.,
+S6,3,Who won the cricket match yesterday?,I couldn't find this in the chat.,
+S7,4,Bhai DBMS quiz 2 kab aur kaise hai?,Wednesday 26 Nov at 2:00 pm offline pen-and-paper MCQ (15 mins),78;80
+S8,4,OS assignment handwritten hai kya?,Yes handwritten on A4 sheets due Thursday 27 Nov tutorial,58;60

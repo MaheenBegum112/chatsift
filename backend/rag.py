@@ -1,6 +1,8 @@
 """Chatsift step 3: embeddings, ChromaDB search, and cited answers."""
 from __future__ import annotations
 
+import contextvars
+import hashlib
 import json
 import os
 import re
@@ -8,13 +10,15 @@ import threading
 import time
 from collections import deque
 from datetime import datetime
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 import chromadb
 from dotenv import load_dotenv
 from google import genai
 
 from anonymize import Anonymizer
+from retrieval_config import RetrievalConfig
 
 load_dotenv()
 
@@ -25,6 +29,7 @@ GEN_MODEL = os.getenv("GEN_MODEL", "gemini-3.5-flash-lite")
 
 # Free-tier Gemini embedding quota is ~100/minute; default to 90 to leave headroom.
 EMBED_PER_MINUTE = int(os.getenv("EMBED_PER_MINUTE", "90"))
+EMBED_CACHE_DIR = os.getenv("EMBED_CACHE_DIR", ".embedding_cache")
 
 chroma = chromadb.Client()  # in memory: data disappears when the server restarts
 
@@ -32,6 +37,19 @@ _client: Optional[genai.Client] = None
 _client_lock = threading.Lock()
 _rate_lock = threading.Lock()
 _embed_window: deque[tuple[float, int]] = deque()
+_last_rag_metrics: contextvars.ContextVar[Optional[dict[str, Any]]] = contextvars.ContextVar(
+    "last_rag_metrics", default=None
+)
+
+
+def reset_last_rag_metrics() -> None:
+    """Clear per-request RAG metrics before handling a new request."""
+    _last_rag_metrics.set(None)
+
+
+def get_last_rag_metrics() -> Optional[dict[str, Any]]:
+    """Return {chunks_retrieved, tokens} from the most recent answer() call, if any."""
+    return _last_rag_metrics.get()
 
 
 def _get_client() -> genai.Client:
@@ -96,25 +114,78 @@ def _embed_batch_with_retry(client: genai.Client, batch: list[str], max_retries:
     return []  # unreachable
 
 
+def _cache_path(text: str) -> Path:
+    key = hashlib.sha256(f"{EMBED_MODEL}\n{text}".encode("utf-8")).hexdigest()
+    return Path(EMBED_CACHE_DIR) / f"{key}.json"
+
+
+def _read_cached_embedding(text: str) -> Optional[list[float]]:
+    path = _cache_path(text)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _write_cached_embedding(text: str, vector: list[float]) -> None:
+    path = _cache_path(text)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(vector), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def embed(
     texts: list[str],
     batch_size: int = 20,
     on_progress: Optional[Callable[[int, int], None]] = None,
+    use_cache: bool = True,
 ) -> list[list[float]]:
-    """Embed texts in rate-limited batches and optionally report progress (done, total)."""
+    """Embed texts in rate-limited batches, using disk cache when enabled."""
     if not texts:
         return []
-    client = _get_client()
-    effective_batch = max(1, min(batch_size, max(1, EMBED_PER_MINUTE)))
-    vectors: list[list[float]] = []
-    total = len(texts)
 
-    for i in range(0, total, effective_batch):
-        batch = texts[i:i + effective_batch]
-        vectors.extend(_embed_batch_with_retry(client, batch))
-        if on_progress is not None:
-            on_progress(len(vectors), total)
-    return vectors
+    total = len(texts)
+    results: list[Optional[list[float]]] = [None] * total
+    missing_indices: list[int] = []
+    missing_texts: list[str] = []
+
+    if use_cache:
+        for idx, text in enumerate(texts):
+            cached = _read_cached_embedding(text)
+            if cached is not None:
+                results[idx] = cached
+            else:
+                missing_indices.append(idx)
+                missing_texts.append(text)
+    else:
+        missing_indices = list(range(total))
+        missing_texts = list(texts)
+
+    done_count = total - len(missing_texts)
+    if on_progress is not None and done_count > 0:
+        on_progress(done_count, total)
+
+    if missing_texts:
+        client = _get_client()
+        effective_batch = max(1, min(batch_size, max(1, EMBED_PER_MINUTE)))
+        for i in range(0, len(missing_texts), effective_batch):
+            batch = missing_texts[i:i + effective_batch]
+            batch_vecs = _embed_batch_with_retry(client, batch)
+            for offset, vec in enumerate(batch_vecs):
+                orig_idx = missing_indices[i + offset]
+                results[orig_idx] = vec
+                if use_cache:
+                    _write_cached_embedding(batch[offset], vec)
+            done_count += len(batch_vecs)
+            if on_progress is not None:
+                on_progress(done_count, total)
+
+    return [v for v in results if v is not None]
 
 
 def add_chat(
@@ -122,10 +193,11 @@ def add_chat(
     chunks: list[dict],
     anon: Anonymizer,
     on_progress: Optional[Callable[[int, int], None]] = None,
+    use_cache: bool = True,
 ) -> None:
     """Hide names and numbers, embed every chunk, and store it under this session."""
     texts = [anon.anonymize(c["text"]) for c in chunks]  # only anonymized text leaves the server
-    embeddings = embed(texts, on_progress=on_progress)
+    embeddings = embed(texts, on_progress=on_progress, use_cache=use_cache)
     collection = chroma.get_or_create_collection(session_id)
     collection.add(
         ids=[c["id"] for c in chunks],
@@ -210,6 +282,17 @@ ANSWER:"""
 
     text = (response.text or "").strip()
 
+    # Record safe retrieval & token counts (no chat text) for observability
+    usage = getattr(response, "usage_metadata", None)
+    tokens = None
+    if usage is not None:
+        tokens = {
+            "prompt": getattr(usage, "prompt_token_count", None),
+            "output": getattr(usage, "candidates_token_count", None),
+            "total": getattr(usage, "total_token_count", None),
+        }
+    _last_rag_metrics.set({"chunks_retrieved": len(hits), "tokens": tokens})
+
     if "NOT_FOUND" in text:
         return {"answer": "I couldn't find this in the chat.", "found": False, "sources": []}
 
@@ -232,7 +315,151 @@ ANSWER:"""
             })
 
     clean_answer = anon.restore(re.sub(r"\s*\[\d+\]", "", text).strip())
-    return {"answer": clean_answer, "found": True, "sources": sources[:max_sources]}
+
+    # Confidence badge: off by default; when calibrated float is set, flag if best hit distance > threshold
+    raw_thresh = os.getenv("CONFIDENCE_THRESHOLD", "off").strip().lower()
+    low_confidence: Optional[bool] = None
+    if raw_thresh not in ("", "off", "none"):
+        try:
+            thresh = float(raw_thresh)
+            best_dist = min((float(h["distance"]) for h in hits), default=float("inf"))
+            low_confidence = best_dist > thresh
+        except ValueError:
+            low_confidence = None
+
+    cfg = RetrievalConfig.from_env()
+    debug_info = {
+        "chunks": [
+            {
+                "start": f"{h['start']:%d %b %Y, %H:%M}",
+                "end": f"{h['end']:%H:%M}",
+                "distance": round(float(h["distance"]), 4),
+                "anonymized_text": h["text"],
+            }
+            for h in hits
+        ],
+        "config": cfg.to_dict(),
+    }
+
+    result: dict[str, Any] = {
+        "answer": clean_answer,
+        "found": True,
+        "sources": sources[:max_sources],
+        "debug": debug_info,
+    }
+    if low_confidence is not None:
+        result["low_confidence"] = low_confidence
+    return result
+
+
+def _sources_for_hits(hits: list[dict], messages: dict, max_sources: int = 20) -> list[dict]:
+    """Build deduplicated original-message source cards from retrieved chunks."""
+    sources, seen = [], set()
+    for h in hits:
+        for mid in h["message_ids"]:
+            msg = messages.get(mid)
+            if msg is None or mid in seen:
+                continue
+            seen.add(mid)
+            sources.append({
+                "id": msg.id,
+                "sender": msg.sender,
+                "time": f"{msg.timestamp:%d %b %Y, %H:%M}",
+                "text": msg.text,
+            })
+    return sources[:max_sources]
+
+
+def _parse_json_block(raw: str) -> Any:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned)
+
+
+def generate_notes(
+    session_id: str,
+    topic: str,
+    messages: dict,
+    anon: Anonymizer,
+    k: int = 4,
+) -> dict[str, Any]:
+    """Generate structured revision notes for `topic`, each point citing source messages."""
+    safe_topic = anon.anonymize(topic)
+    hits = retrieve(session_id, safe_topic, k=k)
+    if not hits:
+        return {"found": False, "topic": topic, "notes": [], "message": "I couldn't find enough on this topic in the chat."}
+
+    context = "\n\n".join(f"[{i}] ({_label(h)})\n{h['text']}" for i, h in enumerate(hits, start=1))
+    prompt = f"""Create concise revision notes on "{safe_topic}" using ONLY the class chat excerpts below.
+- If the excerpts have too little information on "{safe_topic}", reply with exactly: NOT_FOUND
+- Otherwise return a JSON array of objects: [{{"point": "...", "excerpts": [1, 2]}}]
+- Keep each point short and factual. People appear as "Person 1", "Person 2", etc.
+
+CHAT EXCERPTS:
+{context}
+
+JSON:"""
+
+    client = _get_client()
+    response = client.models.generate_content(model=GEN_MODEL, contents=prompt)
+    text = (response.text or "").strip()
+    if "NOT_FOUND" in text:
+        return {"found": False, "topic": topic, "notes": [], "message": "I couldn't find enough on this topic in the chat."}
+
+    items = _parse_json_block(text)
+    notes = []
+    for item in items:
+        ex_nums = [int(n) for n in item.get("excerpts", []) if 1 <= int(n) <= len(hits)]
+        cited_hits = [hits[n - 1] for n in ex_nums] or hits
+        notes.append({
+            "point": anon.restore(str(item.get("point", "")).strip()),
+            "sources": _sources_for_hits(cited_hits, messages),
+        })
+    return {"found": True, "topic": topic, "notes": notes}
+
+
+def generate_flashcards(
+    session_id: str,
+    topic: str,
+    messages: dict,
+    anon: Anonymizer,
+    k: int = 4,
+) -> dict[str, Any]:
+    """Generate Q&A flashcards for `topic`, each citing source messages."""
+    safe_topic = anon.anonymize(topic)
+    hits = retrieve(session_id, safe_topic, k=k)
+    if not hits:
+        return {"found": False, "topic": topic, "cards": [], "message": "I couldn't find enough on this topic in the chat."}
+
+    context = "\n\n".join(f"[{i}] ({_label(h)})\n{h['text']}" for i, h in enumerate(hits, start=1))
+    prompt = f"""Create 3 to 5 study flashcards on "{safe_topic}" using ONLY the class chat excerpts below.
+- If the excerpts have too little information on "{safe_topic}", reply with exactly: NOT_FOUND
+- Otherwise return a JSON array: [{{"front": "question", "back": "short answer", "excerpts": [1]}}]
+
+CHAT EXCERPTS:
+{context}
+
+JSON:"""
+
+    client = _get_client()
+    response = client.models.generate_content(model=GEN_MODEL, contents=prompt)
+    text = (response.text or "").strip()
+    if "NOT_FOUND" in text:
+        return {"found": False, "topic": topic, "cards": [], "message": "I couldn't find enough on this topic in the chat."}
+
+    items = _parse_json_block(text)
+    cards = []
+    for item in items:
+        ex_nums = [int(n) for n in item.get("excerpts", []) if 1 <= int(n) <= len(hits)]
+        cited_hits = [hits[n - 1] for n in ex_nums] or hits
+        cards.append({
+            "front": anon.restore(str(item.get("front", "")).strip()),
+            "back": anon.restore(str(item.get("back", "")).strip()),
+            "sources": _sources_for_hits(cited_hits, messages),
+        })
+    return {"found": True, "topic": topic, "cards": cards}
 
 
 def delete_session(session_id: str) -> None:

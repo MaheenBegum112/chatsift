@@ -15,3 +15,7 @@ A running log of key technical decisions (what, why, alternatives, tradeoff).
 - **Lazy Gemini client initialization (`_get_client()`)**: Reading `GEMINI_API_KEY` on first API call instead of module import lets `pytest` import `main` and `rag` cleanly with mocks and prevents test suites from needing real secrets.
 - **Bundled fake sample chat in both `sample_data/` and `frontend/public/sample_data/`**: Keeps canonical sample data at repo root for backend/eval scripts while letting `frontend/` deploy independently to Vercel without referencing files outside `frontend/`. Tradeoff: must keep both copies in sync if updated.
 - **Session TTL (`SESSION_TTL_MINUTES=120`) via lazy cleanup on requests**: Avoids background daemon threads that complicate testing and single-worker hosting while ensuring expired sessions and their ChromaDB collections are cleaned up.
+
+## Phase 2 Decisions
+- **Custom in-memory `RateLimiter` (`RATE_LIMIT_PER_MINUTE=30`)**: Applied to `/upload` and `/ask`, intentionally NOT to `/status/{session_id}` so 800ms progress polling during long uploads never triggers 429s.
+- **Safe JSONL metrics (`metrics.jsonl`)**: Records only timestamp, route template, method, status code, latency, `chunks_retrieved`, and token counts—never chat text, questions, or answers.

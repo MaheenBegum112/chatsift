@@ -6,6 +6,7 @@ import { USE_MOCK, fetchSampleChatFile } from './api.js';
 import LandingView from './components/LandingView.jsx';
 import UploadView from './components/UploadView.jsx';
 import AskView from './components/AskView.jsx';
+import StudyView from './components/StudyView.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import Logo from './components/Logo.jsx';
 
@@ -154,6 +155,23 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => {
+              if (session) setCurrentView('study');
+            }}
+            disabled={!session}
+            className={`transition ${
+              session
+                ? currentView === 'study'
+                  ? 'text-blue-600 border-b-2 border-blue-600 pb-0.5 cursor-pointer'
+                  : 'text-slate-600 hover:text-blue-600 cursor-pointer'
+                : 'text-slate-300 cursor-not-allowed'
+            }`}
+          >
+            Study
+          </button>
+
+          <button
+            type="button"
             onClick={handleNavAbout}
             className="text-slate-600 hover:text-blue-600 transition cursor-pointer"
           >
@@ -225,6 +243,8 @@ export default function App() {
             preloadedSample={preloadedSample}
             onUploadSuccess={handleUploadSuccess}
           />
+        ) : currentView === 'study' ? (
+          <StudyView session={session} />
         ) : (
           <AskView
             session={session}

@@ -175,6 +175,17 @@ export async function askQuestion(sessionId, question) {
             text: "Yes! Saturday 22 Nov, 6:00 pm is the final hard deadline.",
           },
         ],
+        debug: {
+          chunks: [
+            {
+              start: "19 Nov 2026, 13:40",
+              end: "13:47",
+              distance: 0.312,
+              anonymized_text: "Person 1: Final deadline for DBMS assignment 2 is now Saturday 22 Nov, 6:00 pm on the LMS portal.",
+            },
+          ],
+          config: { gap_minutes: 30, max_messages: 20, k: 4, retrieval_mode: "vector" },
+        },
       };
     }
 
@@ -218,6 +229,93 @@ export async function deleteData(sessionId) {
       method: "DELETE",
     },
     "Failed to delete data"
+  );
+}
+
+/**
+ * 5) submitFeedback(sessionId, rating, comment)
+ * Sends thumbs up/down feedback (rating: "up" | "down") without storing question/answer.
+ */
+export async function submitFeedback(sessionId, rating, comment = "") {
+  if (USE_MOCK) {
+    await delay(200);
+    return { saved: true };
+  }
+
+  return await requestJson(
+    "/feedback",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        rating,
+        comment: comment.trim() || undefined,
+      }),
+    },
+    "Failed to submit feedback"
+  );
+}
+
+/**
+ * 6) generateNotes(sessionId, topic) & generateFlashcards(sessionId, topic)
+ */
+export async function generateNotes(sessionId, topic) {
+  if (USE_MOCK) {
+    await delay(600);
+    if ((topic || "").toLowerCase().includes("dbms") || (topic || "").toLowerCase().includes("unit 3")) {
+      return {
+        found: true,
+        topic,
+        notes: [
+          {
+            point: "Unit 3 DBMS notes cover Normalization (1NF, 2NF, 3NF, BCNF) and lossless joins.",
+            sources: [{ id: 15, sender: "Meera", time: "2026-11-10 11:35", text: "I uploaded Unit 3 DBMS notes (Normalization, 1NF, 2NF, 3NF, BCNF, and lossless joins) to the class Drive folder under DBMS/Unit3." }],
+          },
+        ],
+      };
+    }
+    return { found: false, topic, notes: [], message: "I couldn't find enough on this topic in the chat." };
+  }
+
+  return await requestJson(
+    "/notes",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, topic }),
+    },
+    "Failed to generate notes"
+  );
+}
+
+export async function generateFlashcards(sessionId, topic) {
+  if (USE_MOCK) {
+    await delay(600);
+    if ((topic || "").toLowerCase().includes("dbms") || (topic || "").toLowerCase().includes("unit 3")) {
+      return {
+        found: true,
+        topic,
+        cards: [
+          {
+            front: "What topics are in Unit 3 DBMS notes?",
+            back: "Normalization (1NF, 2NF, 3NF, BCNF) and lossless joins.",
+            sources: [{ id: 15, sender: "Meera", time: "2026-11-10 11:35", text: "I uploaded Unit 3 DBMS notes (Normalization, 1NF, 2NF, 3NF, BCNF, and lossless joins) to the class Drive folder under DBMS/Unit3." }],
+          },
+        ],
+      };
+    }
+    return { found: false, topic, cards: [], message: "I couldn't find enough on this topic in the chat." };
+  }
+
+  return await requestJson(
+    "/flashcards",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, topic }),
+    },
+    "Failed to generate flashcards"
   );
 }
 

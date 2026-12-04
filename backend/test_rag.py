@@ -31,7 +31,12 @@ def test_embed_retries_on_429_and_reports_progress(monkeypatch):
     monkeypatch.setattr(rag.time, "sleep", lambda s: sleeps.append(s))
 
     progress = []
-    vectors = rag.embed(["chunk one", "chunk two"], batch_size=10, on_progress=lambda d, t: progress.append((d, t)))
+    vectors = rag.embed(
+        ["chunk one", "chunk two"],
+        batch_size=10,
+        on_progress=lambda d, t: progress.append((d, t)),
+        use_cache=False,
+    )
     assert len(vectors) == 2
     assert calls["n"] == 2
     assert sleeps == [2]
@@ -49,7 +54,7 @@ def test_embed_404_gives_helpful_model_hint(monkeypatch):
 
     monkeypatch.setattr(rag, "_get_client", lambda: FakeClient())
     with pytest.raises(RuntimeError, match="EMBED_MODEL"):
-        rag.embed(["hello"])
+        rag.embed(["hello"], use_cache=False)
 
 
 def test_answer_anonymizes_before_gemini_and_restores_names(monkeypatch):

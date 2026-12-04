@@ -50,6 +50,8 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
         answer: response.answer,
         found: response.found,
         sources: response.sources || [],
+        debug: response.debug || null,
+        lowConfidence: Boolean(response.low_confidence),
         error: null,
       };
       setConversation((prev) => [...prev, newCard]);
@@ -237,7 +239,7 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
 
         {/* Answer Cards */}
         {conversation.map((item) => (
-          <AnswerCard key={item.id} item={item} onRetry={handleRetryQuestion} />
+          <AnswerCard key={item.id} item={item} sessionId={session.sessionId} onRetry={handleRetryQuestion} />
         ))}
 
         {/* Loading Skeleton Card */}
