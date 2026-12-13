@@ -56,9 +56,19 @@ export default function SourceList({ sources = [] }) {
               className="rounded-xl bg-gray-50 border border-gray-100 p-3.5 text-xs text-gray-700 transition"
             >
               <div className="flex items-center justify-between mb-1.5 text-[11px] text-gray-400">
-                <span className="font-bold text-blue-700 flex items-center gap-1.5">
+                <span className="font-bold text-blue-700 flex items-center gap-1.5 flex-wrap">
                   <span className="w-2 h-2 rounded-full bg-blue-600 inline-block"></span>
-                  {src.sender || 'Group Member'}
+                  <span>{src.sender || 'Group Member'}</span>
+                  {src.kind === 'image' && (
+                    <span className="bg-blue-100 text-blue-800 text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                      Image: {src.attachment || 'photo'}
+                    </span>
+                  )}
+                  {src.kind === 'pdf' && (
+                    <span className="bg-indigo-100 text-indigo-800 text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                      PDF: {src.attachment || 'document'}
+                    </span>
+                  )}
                 </span>
                 {src.time && <span>{formatTimestamp(src.time)}</span>}
               </div>

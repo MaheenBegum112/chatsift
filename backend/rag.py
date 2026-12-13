@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from google import genai
 
 from anonymize import Anonymizer
+from experiments import expand_with_neighbors, hybrid_search, order_chunks_chronologically
 from retrieval_config import RetrievalConfig
 
 load_dotenv()
@@ -32,6 +33,7 @@ EMBED_PER_MINUTE = int(os.getenv("EMBED_PER_MINUTE", "90"))
 EMBED_CACHE_DIR = os.getenv("EMBED_CACHE_DIR", ".embedding_cache")
 
 chroma = chromadb.Client()  # in memory: data disappears when the server restarts
+_SESSION_CHUNKS: dict[str, list[dict[str, Any]]] = {}  # anonymized chunks per session for BM25/neighbors
 
 _client: Optional[genai.Client] = None
 _client_lock = threading.Lock()
@@ -198,6 +200,9 @@ def add_chat(
     """Hide names and numbers, embed every chunk, and store it under this session."""
     texts = [anon.anonymize(c["text"]) for c in chunks]  # only anonymized text leaves the server
     embeddings = embed(texts, on_progress=on_progress, use_cache=use_cache)
+    _SESSION_CHUNKS[session_id] = [
+        {**c, "text": t} for c, t in zip(chunks, texts)
+    ]
     collection = chroma.get_or_create_collection(session_id)
     collection.add(
         ids=[c["id"] for c in chunks],
@@ -214,23 +219,46 @@ def add_chat(
     )
 
 
-def retrieve(session_id: str, question: str, k: int = 4) -> list[dict]:
+def retrieve(
+    session_id: str,
+    question: str,
+    k: int = 4,
+    config: Optional[RetrievalConfig] = None,
+) -> list[dict]:
     """Return the k chunks closest in meaning to the (already anonymized) question."""
+    cfg = config or RetrievalConfig.from_env()
+    effective_k = k if config is None else cfg.k
     collection = chroma.get_collection(session_id)
     count = collection.count()
     if count == 0:
         return []
-    q_vec = embed([question])[0]
-    res = collection.query(query_embeddings=[q_vec], n_results=min(k, count))
-    hits = []
-    for text, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0]):
-        hits.append({
-            "text": text,
-            "message_ids": json.loads(meta["message_ids"]),
-            "start": datetime.fromisoformat(meta["start"]),
-            "end": datetime.fromisoformat(meta["end"]),
-            "distance": dist,
-        })
+
+    all_chunks = _SESSION_CHUNKS.get(session_id, [])
+    if cfg.retrieval_mode == "bm25" and all_chunks:
+        hits = hybrid_search(question, [], all_chunks, k=effective_k, retrieval_mode="bm25")
+    else:
+        n_fetch = min(max(effective_k * 2, 10), count) if cfg.retrieval_mode == "hybrid" else min(effective_k, count)
+        q_vec = embed([question])[0]
+        res = collection.query(query_embeddings=[q_vec], n_results=n_fetch)
+        hits = []
+        for cid, text, meta, dist in zip(
+            res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0]
+        ):
+            hits.append({
+                "id": cid,
+                "text": text,
+                "message_ids": json.loads(meta["message_ids"]),
+                "start": datetime.fromisoformat(meta["start"]),
+                "end": datetime.fromisoformat(meta["end"]),
+                "distance": dist,
+            })
+        if cfg.retrieval_mode == "hybrid" and all_chunks:
+            hits = hybrid_search(question, hits, all_chunks, k=effective_k, retrieval_mode="hybrid")
+
+    if cfg.neighbor_chunks > 0 and all_chunks:
+        hits = expand_with_neighbors(hits, all_chunks, neighbor_chunks=cfg.neighbor_chunks)
+    if cfg.order_chronologically:
+        hits = order_chunks_chronologically(hits)
     return hits
 
 
@@ -245,10 +273,11 @@ def answer(
     anon: Anonymizer,
     k: int = 4,
     max_sources: int = 20,
+    config: Optional[RetrievalConfig] = None,
 ) -> dict:
     """Answer from the retrieved chunks. Returns {answer, found, sources}."""
     safe_question = anon.anonymize(question)  # names in the question are hidden too
-    hits = retrieve(session_id, safe_question, k)
+    hits = retrieve(session_id, safe_question, k) if config is None else retrieve(session_id, safe_question, k, config=config)
     context = "\n\n".join(f"[{i}] ({_label(h)})\n{h['text']}" for i, h in enumerate(hits, start=1))
 
     prompt = f"""You answer questions about a class group chat using ONLY the chat excerpts below.
@@ -301,18 +330,7 @@ ANSWER:"""
     cited = [h for i, h in enumerate(hits, start=1) if i in cited_numbers] or hits
 
     # Sources come from the ORIGINAL messages, so the user sees real names.
-    sources, seen = [], set()
-    for h in cited:
-        for mid in h["message_ids"]:
-            msg = messages.get(mid)
-            if msg is None or mid in seen:
-                continue
-            seen.add(mid)
-            sources.append({
-                "sender": msg.sender,
-                "time": f"{msg.timestamp:%d %b %Y, %H:%M}",
-                "text": msg.text,
-            })
+    sources = _sources_for_hits(cited, messages, max_sources=max_sources)
 
     clean_answer = anon.restore(re.sub(r"\s*\[\d+\]", "", text).strip())
 
@@ -322,18 +340,19 @@ ANSWER:"""
     if raw_thresh not in ("", "off", "none"):
         try:
             thresh = float(raw_thresh)
-            best_dist = min((float(h["distance"]) for h in hits), default=float("inf"))
-            low_confidence = best_dist > thresh
+            dists = [float(h["distance"]) for h in hits if h.get("distance") is not None]
+            if dists:
+                low_confidence = min(dists) > thresh
         except ValueError:
             low_confidence = None
 
-    cfg = RetrievalConfig.from_env()
+    cfg = config or RetrievalConfig.from_env()
     debug_info = {
         "chunks": [
             {
                 "start": f"{h['start']:%d %b %Y, %H:%M}",
                 "end": f"{h['end']:%H:%M}",
-                "distance": round(float(h["distance"]), 4),
+                "distance": round(float(h["distance"]), 4) if h.get("distance") is not None else None,
                 "anonymized_text": h["text"],
             }
             for h in hits
@@ -341,15 +360,17 @@ ANSWER:"""
         "config": cfg.to_dict(),
     }
 
-    result: dict[str, Any] = {
-        "answer": clean_answer,
-        "found": True,
-        "sources": sources[:max_sources],
-        "debug": debug_info,
-    }
-    if low_confidence is not None:
-        result["low_confidence"] = low_confidence
-    return result
+    return {"answer": clean_answer, "found": True, "sources": sources, "debug": debug_info} if low_confidence is None else {"answer": clean_answer, "found": True, "sources": sources, "debug": debug_info, "low_confidence": low_confidence}
+
+
+def _message_kind(msg: Any) -> str:
+    att = getattr(msg, "attachment", None) or ""
+    low = att.lower()
+    if low.endswith(".pdf"):
+        return "pdf"
+    if any(low.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp")):
+        return "image"
+    return "message"
 
 
 def _sources_for_hits(hits: list[dict], messages: dict, max_sources: int = 20) -> list[dict]:
@@ -361,12 +382,16 @@ def _sources_for_hits(hits: list[dict], messages: dict, max_sources: int = 20) -
             if msg is None or mid in seen:
                 continue
             seen.add(mid)
-            sources.append({
+            entry: dict[str, Any] = {
                 "id": msg.id,
                 "sender": msg.sender,
                 "time": f"{msg.timestamp:%d %b %Y, %H:%M}",
                 "text": msg.text,
-            })
+                "kind": _message_kind(msg),
+            }
+            if getattr(msg, "attachment", None):
+                entry["attachment"] = msg.attachment
+            sources.append(entry)
     return sources[:max_sources]
 
 
@@ -464,6 +489,7 @@ JSON:"""
 
 def delete_session(session_id: str) -> None:
     """Remove the ChromaDB collection for a session (idempotent)."""
+    _SESSION_CHUNKS.pop(session_id, None)
     try:
         chroma.delete_collection(session_id)
     except Exception:

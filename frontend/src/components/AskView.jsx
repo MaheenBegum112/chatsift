@@ -214,7 +214,11 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
               </p>
             </div>
             <p className="text-xs text-slate-400 mt-1 truncate">
-              {session?.isSample ? 'Fake demo chat' : 'In-memory session'}
+              {session?.media
+                ? `Media extracted: ${session.media.extracted} (${session.media.images} imgs, ${session.media.pdfs} PDFs)`
+                : session?.isSample
+                ? 'Fake demo chat'
+                : 'In-memory session'}
             </p>
           </div>
         </div>

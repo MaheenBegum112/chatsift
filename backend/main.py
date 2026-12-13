@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import media
 import rag
 from anonymize import Anonymizer
 from chat_parser import parse_chat
@@ -184,6 +185,7 @@ async def upload(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     consent: str = Form("false"),
+    media_ai_consent: str = Form("false"),
 ) -> dict[str, Any]:
     cleanup_expired_sessions()
     if not rate_limiter.allow(_client_ip(request)):
@@ -191,22 +193,37 @@ async def upload(
 
     if consent != "true":
         raise HTTPException(status_code=400, detail="Consent is required.")
-    if not (file.filename or "").lower().endswith(".txt"):
-        raise HTTPException(status_code=400, detail="Please upload the .txt file from WhatsApp's Export chat.")
+
+    filename = (file.filename or "").lower()
+    if not (filename.endswith(".txt") or filename.endswith(".zip")):
+        raise HTTPException(status_code=400, detail="Please upload a .txt or .zip file from WhatsApp's Export chat.")
 
     data = await file.read()
-    if not data.strip():
+    if not data:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-    if len(data) > MAX_BYTES:
-        raise HTTPException(status_code=400, detail="File is too large (max 10 MB).")
-    if b"\x00" in data:
-        raise HTTPException(status_code=400, detail="File must be a valid UTF-8 plain text (.txt) WhatsApp export.")
-    try:
-        raw_text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="File must be a valid UTF-8 plain text (.txt) WhatsApp export.")
 
-    messages = parse_chat(raw_text)
+    media_summary: dict[str, int] | None = None
+    if filename.endswith(".zip"):
+        try:
+            messages, media_summary = media.process_zip_export(
+                data,
+                media_ai_consent=(media_ai_consent == "true"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        if not data.strip():
+            raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+        if len(data) > MAX_BYTES:
+            raise HTTPException(status_code=400, detail="File is too large (max 10 MB).")
+        if b"\x00" in data:
+            raise HTTPException(status_code=400, detail="File must be a valid UTF-8 plain text (.txt) WhatsApp export.")
+        try:
+            raw_text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(status_code=400, detail="File must be a valid UTF-8 plain text (.txt) WhatsApp export.")
+        messages = parse_chat(raw_text)
+
     if not messages:
         raise HTTPException(status_code=400, detail="I couldn't read any messages. Is this a WhatsApp export?")
 
@@ -222,18 +239,22 @@ async def upload(
             "done": 0,
             "total": len(chunks),
             "error": None,
+            "media": media_summary,
             "messages": {m.id: m for m in messages},
             "anon": anon,
             "last_accessed": time.monotonic(),
         }
 
     background_tasks.add_task(_process_upload, session_id, chunks, anon)
-    return {
+    resp: dict[str, Any] = {
         "session_id": session_id,
         "messages": len(messages),
         "chunks": len(chunks),
         "status": "processing",
     }
+    if media_summary is not None:
+        resp["media"] = media_summary
+    return resp
 
 
 @app.get("/status/{session_id}")
@@ -249,6 +270,8 @@ def get_status(session_id: str) -> dict[str, Any]:
             "done": session["done"],
             "total": session["total"],
         }
+        if session.get("media") is not None:
+            payload["media"] = session["media"]
         if session.get("error"):
             payload["error"] = session["error"]
         return payload

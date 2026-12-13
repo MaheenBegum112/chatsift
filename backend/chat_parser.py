@@ -31,9 +31,11 @@ LINE_RE = re.compile(
 
 _MEDIA_RE = re.compile(
     r"^(<media omitted>|(image|video|audio|sticker|gif|document|contact card) omitted"
-    r"|<attached: .+>)$",
+    r"|<attached: .+>|.+\(file attached\))$",
     re.IGNORECASE,
 )
+_IPHONE_ATTACH_RE = re.compile(r"^<attached:\s*(.+?)>$", re.IGNORECASE)
+_ANDROID_ATTACH_RE = re.compile(r"^(.+?)\s*\(file attached\)$", re.IGNORECASE)
 _DELETED = {"this message was deleted", "you deleted this message"}
 
 
@@ -46,6 +48,7 @@ class Message:
     is_system: bool = False
     is_media: bool = False
     is_deleted: bool = False
+    attachment: Optional[str] = None
 
 
 def _split_date(date_s: str) -> tuple[int, int, int]:
@@ -94,18 +97,29 @@ def _split_sender(rest: str) -> tuple[Optional[str], str]:
     return head.strip(), text
 
 
+def _extract_attachment(text: str) -> Optional[str]:
+    """Return attached filename for iPhone (<attached: NAME>) or Android (NAME (file attached))."""
+    m = _IPHONE_ATTACH_RE.match(text) or _ANDROID_ATTACH_RE.match(text)
+    if not m:
+        return None
+    # Strip any path components just in case
+    return m.group(1).strip().replace("\\", "/").split("/")[-1]
+
+
 def _build(idx: int, ts: datetime, rest: str) -> Message:
     sender, text = _split_sender(rest)
     text = text.strip()
     low = text.lower()
+    attachment = _extract_attachment(text)
     return Message(
         id=idx,
         timestamp=ts,
         sender=sender,
         text=text,
         is_system=sender is None,
-        is_media=bool(_MEDIA_RE.match(text)),
+        is_media=bool(_MEDIA_RE.match(text)) or attachment is not None,
         is_deleted=low in _DELETED,
+        attachment=attachment,
     )
 
 

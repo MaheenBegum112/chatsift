@@ -81,8 +81,8 @@ export default function App() {
     }
   };
 
-  const handleUploadSuccess = ({ sessionId, messages, chunks, isSample = false }) => {
-    setSession({ sessionId, messages, chunks, isSample });
+  const handleUploadSuccess = ({ sessionId, messages, chunks, media = null, isSample = false }) => {
+    setSession({ sessionId, messages, chunks, media, isSample });
     setCurrentView('ask');
   };
 
@@ -188,10 +188,7 @@ export default function App() {
           )}
           {user ? (
             <div className="flex items-center gap-2.5">
-              <div className="hidden md:flex items-center gap-2 bg-blue-50 text-blue-700 px-3.5 py-1.5 rounded-lg border border-blue-100 text-xs font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>{user.name}</span>
-              </div>
+             
               <button
                 type="button"
                 onClick={handleSignOut}

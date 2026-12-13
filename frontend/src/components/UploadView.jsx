@@ -6,7 +6,8 @@ import { fetchSampleChatFile, getStatus, uploadChat } from '../api.js';
 import ConsentNotice from './ConsentNotice.jsx';
 import Logo from './Logo.jsx';
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_TXT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_ZIP_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -54,17 +55,25 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
 
     if (!candidate) return;
 
-    if (!candidate.name.toLowerCase().endsWith('.txt')) {
+    const lower = candidate.name.toLowerCase();
+    const isTxt = lower.endsWith('.txt');
+    const isZip = lower.endsWith('.zip');
+    if (!isTxt && !isZip) {
       setFile(null);
       setIsSampleChat(false);
-      setValidationError('Please select a valid .txt file exported from WhatsApp.');
+      setValidationError('Please select a valid .txt or .zip file exported from WhatsApp.');
       return;
     }
 
-    if (candidate.size > MAX_FILE_SIZE_BYTES) {
+    const limit = isZip ? MAX_ZIP_SIZE_BYTES : MAX_TXT_SIZE_BYTES;
+    if (candidate.size > limit) {
       setFile(null);
       setIsSampleChat(false);
-      setValidationError('File exceeds the 10 MB limit. Export without media or choose a smaller file.');
+      setValidationError(
+        isZip
+          ? 'ZIP file exceeds the 50 MB limit. Choose a smaller export.'
+          : 'File exceeds the 10 MB limit. Export without media or choose a smaller file.'
+      );
       return;
     }
 
@@ -171,6 +180,7 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
           sessionId,
           messages: totalMessages,
           chunks: totalChunks,
+          media: data.media || null,
           isSample: isSampleChat,
         });
       }
@@ -235,7 +245,7 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
           <ol className="list-decimal list-inside space-y-1.5 text-xs sm:text-sm text-slate-700 bg-slate-50 p-4 rounded-xl border border-slate-200/70 font-medium">
             <li>In WhatsApp open your class group chat.</li>
             <li>Tap <span className="font-semibold text-slate-900">More</span> (or 3 dots) &gt; <span className="font-semibold text-slate-900">Export chat</span>.</li>
-            <li>Choose <span className="font-semibold text-slate-900">Without media</span>.</li>
+            <li>Choose <span className="font-semibold text-slate-900">Without media</span> (<code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs">.txt</code>) or <span className="font-semibold text-slate-900">Include media</span> (<code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs">.zip</code> for images &amp; text-based PDFs; scanned PDFs are not supported).</li>
             <li>Save the exported <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs">.txt</code> file and upload it below.</li>
           </ol>
         </section>
@@ -271,7 +281,7 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
             ref={fileInputRef}
             type="file"
             id="chat-file-input"
-            accept=".txt,text/plain"
+            accept=".txt,.zip,text/plain,application/zip"
             onChange={handleInputChange}
             className="sr-only"
             disabled={isLoading}
@@ -304,10 +314,10 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
                 </svg>
               </div>
               <p className="text-sm font-semibold text-slate-800">
-                <span className="text-blue-600 hover:underline">Choose a .txt file</span> or drag and drop here
+                <span className="text-blue-600 hover:underline">Choose a .txt or .zip file</span> or drag and drop here
               </p>
               <p className="text-xs text-slate-400 mt-1">
-                Accepts WhatsApp chat exports in plain text (up to 10 MB)
+                Accepts WhatsApp .txt (up to 10 MB) or .zip with media (up to 50 MB)
               </p>
             </div>
           ) : (
@@ -366,7 +376,7 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
               className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50 cursor-pointer accent-blue-600"
             />
             <span className="text-xs sm:text-sm text-slate-700 leading-snug font-medium">
-              I have permission to use this chat. I understand its text may be processed by an AI service.
+              I have permission to use this chat. I understand its text (including text extracted locally from photos and PDFs, which may contain personal data) may be processed by an AI service.
             </span>
           </label>
 

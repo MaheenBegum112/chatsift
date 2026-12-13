@@ -70,7 +70,7 @@ def test_retrieval_eval_hit_at_k_and_mrr_without_generation(monkeypatch):
     monkeypatch.setattr(
         rag,
         "retrieve",
-        lambda sid, q, k=4: [{"message_ids": [15]}] if "unit 3" in q.lower() else [{"message_ids": [1]}],
+        lambda sid, q, k=4, config=None: [{"message_ids": [15]}] if "unit 3" in q.lower() else [{"message_ids": [1]}],
     )
     # Ensure answer() is never called
     monkeypatch.setattr(rag, "answer", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("answer() must not be called")))

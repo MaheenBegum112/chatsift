@@ -5,4 +5,9 @@ pydantic==2.14.3
 python-dotenv==1.2.4
 google-genai==3.6.1
 chromadb==1.5.9
+rank-bm25==0.2.2
+pypdf==7.3.1
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+pytesseract==0.3.13
 rank-bm25

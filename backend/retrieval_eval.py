@@ -16,7 +16,7 @@ import pandas as pd
 import rag
 from anonymize import Anonymizer
 from chat_parser import parse_chat
-from chunker import chunk_messages
+from experiments import chunk_with_config
 from retrieval_config import RetrievalConfig
 
 
@@ -46,7 +46,7 @@ def evaluate_retrieval(
     """Run retrieval-only evaluation and return a per-question pandas DataFrame."""
     raw = Path(chat_path).read_text(encoding="utf-8", errors="replace")
     messages = parse_chat(raw)
-    chunks = chunk_messages(messages, gap_minutes=config.gap_minutes, max_messages=config.max_messages)
+    chunks = chunk_with_config(messages, config)
     anon = Anonymizer(messages)
 
     session_id = f"eval-{uuid.uuid4()}"
@@ -60,7 +60,7 @@ def evaluate_retrieval(
                 if not expected_ids:
                     continue
                 safe_q = anon.anonymize(q["question"])
-                hits = rag.retrieve(session_id, safe_q, k=config.k)
+                hits = rag.retrieve(session_id, safe_q, k=config.k, config=config)
                 hit, rr = score_retrieval_row(hits, expected_ids)
                 rows.append({
                     "id": q["id"],

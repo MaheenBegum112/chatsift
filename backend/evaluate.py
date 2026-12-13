@@ -17,7 +17,8 @@ import pandas as pd
 import rag
 from anonymize import Anonymizer
 from chat_parser import parse_chat
-from chunker import _make_chunk, chunk_messages
+from chunker import _make_chunk
+from experiments import chunk_with_config
 from retrieval_config import RetrievalConfig
 
 
@@ -48,7 +49,7 @@ def main() -> None:
     by_id = {m.id: m for m in messages}
 
     if args.chunking == "conversation":
-        chunks = chunk_messages(messages, gap_minutes=cfg.gap_minutes, max_messages=cfg.max_messages)
+        chunks = chunk_with_config(messages, cfg)
     else:
         chunks = chunk_fixed(messages)
     print(f"{len(messages)} messages -> {len(chunks)} chunks ({args.chunking}) | config={settings_json}")
@@ -71,7 +72,10 @@ def main() -> None:
         writer.writeheader()
         for q in questions:
             try:
-                r = rag.answer(session_id, q["question"], by_id, anon, k=cfg.k, max_sources=cfg.max_sources)
+                r = rag.answer(
+                    session_id, q["question"], by_id, anon,
+                    k=cfg.k, max_sources=cfg.max_sources, config=cfg,
+                )
                 answer, found = r["answer"], r["found"]
                 sources = " | ".join(f"{s['sender']}: {s['text']}" for s in r["sources"])
             except Exception as e:
