@@ -10,6 +10,7 @@ from retrieval_config import RetrievalConfig
 
 def test_embedding_disk_cache_avoids_repeat_api_calls(monkeypatch, tmp_path):
     rag._embed_window.clear()
+    monkeypatch.setattr(rag, "EMBED_MODEL", "gemini-embedding-001")
     monkeypatch.setattr(rag, "EMBED_CACHE_DIR", str(tmp_path / "cache"))
     calls = {"n": 0}
 

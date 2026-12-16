@@ -25,11 +25,12 @@ load_dotenv()
 
 # Model names change over time. Override them in .env without touching the code:
 #   GEN_MODEL=...   EMBED_MODEL=...
-EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-001")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-2")
 GEN_MODEL = os.getenv("GEN_MODEL", "gemini-3.5-flash-lite")
 
-# Free-tier Gemini embedding quota is ~100/minute; default to 90 to leave headroom.
+# Leave headroom under the common 30k free-tier embedding-token quota.
 EMBED_PER_MINUTE = int(os.getenv("EMBED_PER_MINUTE", "90"))
+EMBED_TOKENS_PER_MINUTE = int(os.getenv("EMBED_TOKENS_PER_MINUTE", "25000"))
 EMBED_CACHE_DIR = os.getenv("EMBED_CACHE_DIR", ".embedding_cache")
 
 chroma = chromadb.Client()  # in memory: data disappears when the server restarts
@@ -38,7 +39,7 @@ _SESSION_CHUNKS: dict[str, list[dict[str, Any]]] = {}  # anonymized chunks per s
 _client: Optional[genai.Client] = None
 _client_lock = threading.Lock()
 _rate_lock = threading.Lock()
-_embed_window: deque[tuple[float, int]] = deque()
+_embed_window: deque[tuple[float, int, int]] = deque()
 _last_rag_metrics: contextvars.ContextVar[Optional[dict[str, Any]]] = contextvars.ContextVar(
     "last_rag_metrics", default=None
 )
@@ -75,43 +76,95 @@ def _is_model_not_found_error(exc: Exception) -> bool:
     return "404" in msg or ("not_found" in msg and "model" in msg) or "is not found" in msg
 
 
-def _wait_for_embed_quota(count: int) -> None:
-    """Block until adding `count` embeddings stays under EMBED_PER_MINUTE in the last 60s."""
-    limit = max(1, EMBED_PER_MINUTE)
+def _wait_for_embed_quota(token_count: int, request_count: int = 1) -> None:
+    """Block until requests and estimated input tokens stay under their per-minute limits."""
+    request_limit = max(1, EMBED_PER_MINUTE)
+    token_limit = max(1, EMBED_TOKENS_PER_MINUTE)
+    token_count = max(1, token_count)
     while True:
         with _rate_lock:
             now = time.monotonic()
-            # Drop entries older than 60 seconds from the sliding window.
+            # Drop requests older than 60 seconds from the sliding windows.
             while _embed_window and now - _embed_window[0][0] >= 60.0:
                 _embed_window.popleft()
 
-            used = sum(c for _, c in _embed_window)
-            if used + count <= limit or used == 0:
-                _embed_window.append((now, count))
+            used_requests = sum(requests for _, requests, _ in _embed_window)
+            used_tokens = sum(tokens for _, _, tokens in _embed_window)
+            if (
+                used_requests + request_count <= request_limit
+                and used_tokens + token_count <= token_limit
+            ) or not _embed_window:
+                _embed_window.append((now, request_count, token_count))
                 return
 
-            # Wait until the oldest batch falls out of the 60s window.
+            # Wait for the oldest usage to leave the rolling 60-second window.
             sleep_for = max(0.05, 60.0 - (now - _embed_window[0][0]) + 0.05)
         time.sleep(sleep_for)
 
 
+def _estimate_token_count(text: str) -> int:
+    """Conservatively estimate input tokens from UTF-8 bytes for quota pacing."""
+    return max(1, len(text.encode("utf-8")))
+
+
+def _rate_limit_retry_delay(exc: Exception, attempt: int) -> float:
+    """Use a provider-supplied retry delay when present, with exponential fallback."""
+    match = re.search(r"retryDelay['\"]?\s*:\s*['\"](\d+(?:\.\d+)?)s", str(exc), re.IGNORECASE)
+    if match:
+        return max(float(match.group(1)), 1.0)
+    return float(2 ** (attempt + 1))
+
+
 def _embed_batch_with_retry(client: genai.Client, batch: list[str], max_retries: int = 3) -> list[list[float]]:
     """Call Gemini embeddings for one batch, retrying on 429 and explaining 404 model errors."""
+    if EMBED_MODEL == "gemini-embedding-2":
+        vectors: list[list[float]] = []
+        for text in batch:
+            for attempt in range(max_retries + 1):
+                _wait_for_embed_quota(_estimate_token_count(text))
+                try:
+                    result = client.models.embed_content(model=EMBED_MODEL, contents=text)
+                    if not result.embeddings:
+                        raise RuntimeError("Gemini returned no embedding for the input text.")
+                    vectors.append(result.embeddings[0].values)
+                    break
+                except Exception as exc:
+                    if _is_model_not_found_error(exc):
+                        raise RuntimeError(
+                            f"Embedding model '{EMBED_MODEL}' was not found or is unavailable for this API key. "
+                            "Check EMBED_MODEL and GEMINI_API_KEY in backend/.env."
+                        ) from exc
+                    if _is_rate_limit_error(exc) and attempt < max_retries:
+                        time.sleep(_rate_limit_retry_delay(exc, attempt))
+                        continue
+                    if _is_rate_limit_error(exc):
+                        raise RuntimeError(
+                            "Gemini embedding quota is still exceeded after retries. "
+                            "Wait before retrying the upload or check your AI Studio quota and billing."
+                        ) from exc
+                    raise
+        return vectors
+
     for attempt in range(max_retries + 1):
-        _wait_for_embed_quota(len(batch))
+        token_count = sum(_estimate_token_count(text) for text in batch)
+        _wait_for_embed_quota(token_count)
         try:
             result = client.models.embed_content(model=EMBED_MODEL, contents=batch)
             return [e.values for e in result.embeddings]
         except Exception as exc:
             if _is_model_not_found_error(exc):
                 raise RuntimeError(
-                    f"Embedding model '{EMBED_MODEL}' was not found (404). "
-                    "Please update EMBED_MODEL in backend/.env."
+                    f"Embedding model '{EMBED_MODEL}' was not found or is unavailable for this API key. "
+                    "Check EMBED_MODEL and GEMINI_API_KEY in backend/.env."
                 ) from exc
             if _is_rate_limit_error(exc) and attempt < max_retries:
-                backoff = 2 ** (attempt + 1)
-                time.sleep(backoff)
+                time.sleep(_rate_limit_retry_delay(exc, attempt))
                 continue
+            if _is_rate_limit_error(exc):
+                raise RuntimeError(
+                    "Gemini embedding quota is still exceeded after retries. "
+                    "Wait before retrying the upload or check your AI Studio quota and billing."
+                ) from exc
             raise
     return []  # unreachable
 

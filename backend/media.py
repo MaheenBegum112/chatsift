@@ -47,6 +47,19 @@ def process_zip_export(
     """Parse a WhatsApp 'Include media' .zip export safely in memory.
 
     Returns (messages, media_summary).
+    Use process_zip_export_with_files() when the original PDF bytes are needed.
+    """
+    messages, summary, _ = process_zip_export_with_files(zip_bytes, media_ai_consent)
+    return messages, summary
+
+
+def process_zip_export_with_files(
+    zip_bytes: bytes,
+    media_ai_consent: bool = False,
+) -> tuple[list[Message], dict[str, int], dict[str, bytes]]:
+    """Parse a WhatsApp export and retain original PDF bytes.
+
+    Returns (messages, media_summary, pdf_files).
     """
     max_zip_bytes = MAX_ZIP_MB * 1024 * 1024
     if len(zip_bytes) > max_zip_bytes:
@@ -59,6 +72,7 @@ def process_zip_export(
 
     summary = {"images": 0, "pdfs": 0, "audio": 0, "skipped": 0, "extracted": 0}
     extracted_by_name: dict[str, tuple[str, str]] = {}  # basename -> (kind, text)
+    pdf_files: dict[str, bytes] = {}
     chat_text: str | None = None
 
     with zf_ctx as zf:
@@ -127,6 +141,7 @@ def process_zip_export(
                     summary["skipped"] += 1
             elif ext in PDF_EXTS:
                 summary["pdfs"] += 1
+                pdf_files[name] = data
                 try:
                     text = _extract_pdf_text(data)
                 except Exception:
@@ -150,4 +165,4 @@ def process_zip_export(
             msg.text = f"[{prefix}: {msg.attachment}] {text}"
             msg.is_media = False  # Now searchable text so chunker keeps it
 
-    return messages, summary
+    return messages, summary, pdf_files

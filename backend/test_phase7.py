@@ -93,16 +93,32 @@ def test_zip_export_integrates_ocr_and_pdf_and_skips_video(monkeypatch):
     assert msgs[1].is_media is False
 
 
+def test_pdf_bytes_are_retained_and_downloadable(monkeypatch):
+    monkeypatch.setattr(media, "_extract_pdf_text", lambda data: "Normalization notes")
+    chat = b"10/11/2026, 9:05 am - Ravi: syllabus.pdf (file attached)\n"
+    pdf_bytes = b"%PDF-1.4 retained"
+    zbytes = _make_zip({"_chat.txt": chat, "syllabus.pdf": pdf_bytes})
+
+    _, _, pdf_files = media.process_zip_export_with_files(zbytes)
+
+    assert pdf_files == {"syllabus.pdf": pdf_bytes}
+
+
 def test_upload_zip_endpoint_with_mocked_rag(monkeypatch, tmp_path):
     main.SESSIONS.clear()
     main.rate_limiter.reset()
     monkeypatch.setenv("METRICS_FILE", str(tmp_path / "metrics.jsonl"))
     monkeypatch.setattr(ocr, "extract_image_text", lambda data, use_preprocessing=True: "DBMS quiz on Wednesday")
+    monkeypatch.setattr(media, "_extract_pdf_text", lambda data: "DBMS syllabus")
     monkeypatch.setattr(rag, "add_chat", lambda sid, chunks, anon, on_progress=None: on_progress(len(chunks), len(chunks)) if on_progress else None)
     monkeypatch.setattr(rag, "delete_session", lambda sid: None)
 
-    chat = b"10/11/2026, 9:00 am - Asha: board.png (file attached)\n"
-    zbytes = _make_zip({"_chat.txt": chat, "board.png": _make_synthetic_png()})
+    chat = (
+        b"10/11/2026, 9:00 am - Asha: board.png (file attached)\n"
+        b"10/11/2026, 9:05 am - Ravi: syllabus.pdf (file attached)\n"
+    )
+    pdf_bytes = b"%PDF-1.4 syllabus"
+    zbytes = _make_zip({"_chat.txt": chat, "board.png": _make_synthetic_png(), "syllabus.pdf": pdf_bytes})
 
     client = TestClient(main.app)
     res = client.post(
@@ -113,4 +129,8 @@ def test_upload_zip_endpoint_with_mocked_rag(monkeypatch, tmp_path):
     assert res.status_code == 200
     body = res.json()
     assert body["media"]["images"] == 1
-    assert body["media"]["extracted"] == 1
+    assert body["media"]["pdfs"] == 1
+    assert body["pdf_files"] == ["syllabus.pdf"]
+    pdf_res = client.get(f"/pdf/{body['session_id']}/syllabus.pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.content == pdf_bytes

@@ -2,7 +2,7 @@
 
 Chatsift is a student-friendly web application for querying exported WhatsApp class group chats. Students export their group chat as a `.txt` file, upload it, and ask natural language questions (e.g., *"When is the DBMS assignment due?"*). Chatsift answers using only the uploaded chat and displays the exact source messages cited for the answer. If the answer is not present in the chat, it clearly states that instead of guessing.
 
-The frontend is styled in a clean, modern SaaS design (inspired by **XportConnect**), featuring a dedicated landing page, student authentication modal (with 1-click demo sign-in), authenticated upload workflow, and interactive Q&A citations dashboard.
+The frontend is styled in a clean, modern SaaS design (inspired by **XportConnect**), featuring a dedicated landing page, student authentication modal (with mock-only 1-click demo sign-in), authenticated upload workflow, and interactive Q&A citations dashboard.
 
 ---
 
@@ -12,7 +12,7 @@ The frontend is styled in a clean, modern SaaS design (inspired by **XportConnec
 - **Bundler & Dev Server**: Vite
 - **Styling**: Tailwind CSS v4 (`@tailwindcss/vite`, no legacy configs or postcss)
 - **Language**: Plain JavaScript (no TypeScript)
-- **State Management**: React state only (Chat data and credentials are strictly in-memory and are **never** saved to `localStorage` or `sessionStorage`).
+- **State Management**: React state and module memory only (access tokens are not saved to browser storage). Real account passwords are sent to the backend for hashing; account records are stored in MongoDB, while uploaded chat content remains in backend memory.
 
 ---
 
@@ -26,7 +26,8 @@ The frontend is styled in a clean, modern SaaS design (inspired by **XportConnec
    - Floating chat action button in the bottom right corner.
 2. **Student Authentication (`AuthModal`)**:
    - Clean dialog supporting **Sign In** and **Sign Up** tabs.
-   - Includes a **"1-Click Demo Student Sign In"** button for immediate access without typing credentials.
+   - In mock mode, includes a **"1-Click Demo Student Sign In"** button for immediate access without typing credentials.
+   - With the real backend, registration and sign-in use MongoDB-backed accounts and expiring JWT access tokens.
 3. **Upload Screen (`UploadView`)**:
    - Shown after sign-in: provides WhatsApp export guidance (without media), drag-and-drop `.txt` file picker (up to 10 MB), consent checkbox, and `ConsentNotice`.
 4. **Q&A Citations Dashboard (`AskView`)**:
@@ -75,11 +76,19 @@ VITE_API_URL=http://localhost:8000
 
 Restart the dev server (`npm run dev`) after creating or editing `.env.local`.
 
+For real authentication, also configure `MONGODB_URI` and a strong `JWT_SECRET` (at least 32 characters) in the ignored `backend/.env`. The backend stores account records and Argon2 password hashes in MongoDB; uploaded chats are still held only in server memory for their session lifetime.
+
 ---
 
 ## API Contract Specification
 
 When `VITE_USE_MOCK="false"`, `src/api.js` connects to the following REST endpoints:
+
+### Authentication
+- `POST {VITE_API_URL}/auth/register`: accepts `{ "name", "email", "password" }`, creates an account, and returns a bearer access token.
+- `POST {VITE_API_URL}/auth/login`: accepts `{ "email", "password" }` and returns a bearer access token.
+- `GET {VITE_API_URL}/auth/me`: validates the current bearer token and returns the signed-in user.
+- Send the access token as `Authorization: Bearer <token>` for protected API requests. The frontend keeps the token in memory only.
 
 ### 1. Upload Chat
 - **Endpoint**: `POST {VITE_API_URL}/upload`

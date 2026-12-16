@@ -50,6 +50,7 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
         answer: response.answer,
         found: response.found,
         sources: response.sources || [],
+        documents: response.documents || [],
         debug: response.debug || null,
         lowConfidence: Boolean(response.low_confidence),
         error: null,
@@ -288,7 +289,7 @@ export default function AskView({ session, onUploadDifferent, onResetAll }) {
       </main>
 
       {/* Sticky Bottom Form & Chips */}
-      <footer className="sticky bottom-4 z-10 space-y-3 bg-white/90 backdrop-blur-xs p-3 rounded-2xl border border-gray-200/80 shadow-md">
+      <footer className="mt-auto space-y-3 bg-white p-3 rounded-2xl border border-gray-200/80 shadow-md">
         {/* Clickable Example Question Chips */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
           <span className="text-slate-400 font-semibold whitespace-nowrap pl-1">Try:</span>

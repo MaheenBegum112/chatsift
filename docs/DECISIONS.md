@@ -27,3 +27,7 @@ A running log of key technical decisions (what, why, alternatives, tradeoff).
 ## Phase 7 Decisions
 - **In-memory ZIP & OCR processing (`media.py`, `ocr.py`)**: All ZIP members, images, and PDFs are read and processed strictly in memory via sanitized basenames (no `extractall()`, no temp files on disk, no raw media stored or served).
 - **Local OCR & text-based PDFs only by default**: `ENABLE_GEMINI_VISION` and `ENABLE_TRANSCRIPTION` default to `false`; scanned PDFs are explicitly documented as unsupported.
+
+## Phase 8 Decisions
+- **MongoDB stores account records only**: User names, normalized emails, Argon2 password hashes, and account creation timestamps are stored in MongoDB; uploaded chats and media remain in the existing in-memory session store and are not persisted to MongoDB.
+- **JWT bearer authentication with in-memory browser tokens**: The API uses expiring HS256 tokens, and the frontend keeps the access token in module memory rather than browser storage. Protected chat routes also verify session ownership.

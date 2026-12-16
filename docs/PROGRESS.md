@@ -17,10 +17,16 @@
   - Added `backend/test_phase7.py` (5 tests). Total `pytest`: **65 passed**.
 
 ## Current Config Defaults
-- `EMBED_MODEL`: `"gemini-embedding-001"` | `GEN_MODEL`: `"gemini-3.5-flash-lite"`
+- `EMBED_MODEL`: `"gemini-embedding-2"` | `GEN_MODEL`: `"gemini-3.5-flash-lite"`
 - `EMBED_PER_MINUTE`: `90` | `SESSION_TTL_MINUTES`: `120` | `CONFIDENCE_THRESHOLD`: `"off"`
 - `MAX_ZIP_MB`: `50` | `MAX_FILES`: `300` | `MAX_PDF_PAGES`: `30` | `MIN_OCR_CHARS`: `10`
 - `ENABLE_GEMINI_VISION`: `"false"` | `ENABLE_TRANSCRIPTION`: `"false"`
 
+## Phase 8 (Auth & MongoDB)
+- Added MongoDB-backed registration and login, Argon2 password hashing, expiring JWT access tokens, authenticated chat endpoints, and per-session ownership checks.
+- MongoDB stores account records only; chat content and media remain in the existing in-memory session store.
+- `MONGODB_URI` and `JWT_SECRET` must be configured in the ignored `backend/.env`; never commit their values.
+- Added mocked auth tests; full backend suite: **75 passed**. Frontend production build succeeds.
+
 ## Exact Next Step
-- Before **Phase 8 (Auth & MongoDB)**: add `MONGODB_URI` and `JWT_SECRET` to `backend/.env` and confirm `"done"` (or say **"skip to phase 9"** if you want to go straight to Docker/CI/README).
+- **Phase 9 (Docker/CI/README)**: containerize the single-worker backend, add CI checks, and document local setup and deployment.

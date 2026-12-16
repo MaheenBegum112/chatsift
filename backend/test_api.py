@@ -116,6 +116,130 @@ def test_upload_status_ask_found_not_found_and_delete(mock_rag):
     assert after_del.status_code == 404
 
 
+def test_original_and_answer_pdf_downloads(mock_rag):
+    res = client.post(
+        "/upload",
+        files={"file": ("chat.txt", SAMPLE_CHAT.encode("utf-8"), "text/plain")},
+        data={"consent": "true"},
+    )
+    sid = res.json()["session_id"]
+    main.SESSIONS[sid]["pdf_files"] = {"notes.pdf": b"%PDF-1.4 original"}
+
+    original = client.get(f"/pdf/{sid}/notes.pdf")
+    assert original.status_code == 200
+    assert original.headers["content-type"] == "application/pdf"
+    assert original.headers["content-disposition"].startswith("inline;")
+    assert original.content == b"%PDF-1.4 original"
+
+    generated = client.post(
+        "/answer/pdf",
+        json={
+            "session_id": sid,
+            "question": "When is DBMS due?",
+            "answer": "Friday 22 Nov.",
+            "sources": [{"sender": "Asha", "time": "18 Nov 2026", "text": "DBMS due Friday."}],
+        },
+    )
+    assert generated.status_code == 200
+    assert generated.headers["content-type"] == "application/pdf"
+    assert generated.content.startswith(b"%PDF")
+
+
+def test_ask_returns_original_pdfs_when_requested(mock_rag):
+    res = client.post(
+        "/upload",
+        files={"file": ("chat.txt", SAMPLE_CHAT.encode("utf-8"), "text/plain")},
+        data={"consent": "true"},
+    )
+    sid = res.json()["session_id"]
+    main.SESSIONS[sid]["pdf_files"] = {
+        "DBMS_Lab_Answers.pdf": b"%PDF-1.4 first",
+        "Unit_Notes.pdf": b"%PDF-1.4 second",
+    }
+
+    all_pdfs = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Please return the PDFs from my export"},
+    )
+    assert all_pdfs.status_code == 200
+    assert all_pdfs.json()["documents"] == [
+        {"filename": "DBMS_Lab_Answers.pdf"},
+        {"filename": "Unit_Notes.pdf"},
+    ]
+
+    one_pdf = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Show me DBMS_Lab_Answers.pdf"},
+    )
+    assert one_pdf.status_code == 200
+    assert one_pdf.json()["documents"] == [{"filename": "DBMS_Lab_Answers.pdf"}]
+
+    topic_pdf = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Show me the DBMS PDF"},
+    )
+    assert topic_pdf.status_code == 200
+    assert topic_pdf.json()["documents"] == [{"filename": "DBMS_Lab_Answers.pdf"}]
+
+    unmatched_pdf = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Show me the chemistry PDF"},
+    )
+    assert unmatched_pdf.status_code == 200
+    assert unmatched_pdf.json()["found"] is False
+    assert unmatched_pdf.json()["documents"] == []
+
+
+def test_ask_explains_txt_has_names_but_not_original_pdf_bytes(mock_rag):
+    chat_with_pdf_name = (
+        "18/11/2026, 9:00 pm - Asha: DBMS assignment is due on Friday.\n"
+        "18/11/2026, 9:05 pm - Ravi: notes.pdf (file attached)\n"
+    )
+    res = client.post(
+        "/upload",
+        files={"file": ("chat.txt", chat_with_pdf_name.encode("utf-8"), "text/plain")},
+        data={"consent": "true"},
+    )
+    sid = res.json()["session_id"]
+
+    answer = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Return the PDF from the export"},
+    )
+
+    assert answer.status_code == 200
+    data = answer.json()
+    assert data["found"] is False
+    assert data["documents"] == []
+    assert "notes.pdf" in data["answer"]
+    assert '\"Include media\" .zip' in data["answer"]
+
+
+def test_ask_does_not_mislabel_zip_without_original_pdf_bytes(mock_rag):
+    chat_with_pdf_name = (
+        "18/11/2026, 9:00 pm - Asha: DBMS assignment is due on Friday.\n"
+        "18/11/2026, 9:05 pm - Ravi: notes.pdf (file attached)\n"
+    )
+    res = client.post(
+        "/upload",
+        files={"file": ("chat.txt", chat_with_pdf_name.encode("utf-8"), "text/plain")},
+        data={"consent": "true"},
+    )
+    sid = res.json()["session_id"]
+    main.SESSIONS[sid]["upload_format"] = "zip"
+
+    answer = client.post(
+        "/ask",
+        json={"session_id": sid, "question": "Return the PDF from the export"},
+    )
+
+    assert answer.status_code == 200
+    data = answer.json()
+    assert data["found"] is False
+    assert "uploaded ZIP doesn't contain" in data["answer"]
+    assert ".txt upload" not in data["answer"]
+
+
 def test_ask_before_ready_returns_409(monkeypatch, mock_rag):
     # Prevent background task from running automatically so we can test the "processing" window
     monkeypatch.setattr(main, "_process_upload", lambda *args, **kwargs: None)

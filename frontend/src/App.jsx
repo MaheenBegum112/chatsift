@@ -2,7 +2,7 @@
 // Root application component managing Auth, Landing, Upload, and Ask views in pure React state.
 
 import { useState } from 'react';
-import { USE_MOCK, fetchSampleChatFile } from './api.js';
+import { setAuthToken, USE_MOCK, fetchSampleChatFile } from './api.js';
 import LandingView from './components/LandingView.jsx';
 import UploadView from './components/UploadView.jsx';
 import AskView from './components/AskView.jsx';
@@ -28,7 +28,8 @@ export default function App() {
   };
 
   const handleAuthSuccess = (userData) => {
-    setUser(userData);
+    setAuthToken(userData.access_token);
+    setUser({ id: userData.id, name: userData.name, email: userData.email });
     closeAuth();
     if (session) {
       setCurrentView('ask');
@@ -38,6 +39,7 @@ export default function App() {
   };
 
   const handleSignOut = () => {
+    setAuthToken(null);
     setUser(null);
     setSession(null);
     setPreloadedSample(null);
@@ -69,11 +71,17 @@ export default function App() {
     setSampleError('');
     try {
       const sampleFile = await fetchSampleChatFile();
-      if (!user) {
-        setUser({ name: 'Sample Visitor', email: 'visitor@example.edu' });
-      }
       setPreloadedSample({ file: sampleFile, loadedAt: Date.now() });
-      setCurrentView('upload');
+      if (!user) {
+        if (USE_MOCK) {
+          setUser({ name: 'Sample Visitor', email: 'visitor@example.edu' });
+          setCurrentView('upload');
+        } else {
+          openAuth('register');
+        }
+      } else {
+        setCurrentView('upload');
+      }
     } catch (err) {
       setSampleError(err.message || 'Could not load the sample chat.');
     } finally {
@@ -81,8 +89,8 @@ export default function App() {
     }
   };
 
-  const handleUploadSuccess = ({ sessionId, messages, chunks, media = null, isSample = false }) => {
-    setSession({ sessionId, messages, chunks, media, isSample });
+  const handleUploadSuccess = ({ sessionId, messages, chunks, media = null, pdfFiles = [], isSample = false }) => {
+    setSession({ sessionId, messages, chunks, media, pdfFiles, isSample });
     setCurrentView('ask');
   };
 

@@ -2,15 +2,26 @@
 // Displays a question, answer with citations, confidence badge, "Why this answer?" debug panel, and feedback.
 
 import { useState } from 'react';
-import { submitFeedback } from '../api.js';
+import { submitFeedback, downloadAnswerPdf } from '../api.js';
 import SourceList from './SourceList.jsx';
+import OriginalPdfAttachment from './OriginalPdfAttachment.jsx';
 
 export default function AnswerCard({ item, sessionId, onRetry }) {
-  const { question, answer, found, sources, error, debug, lowConfidence } = item;
+  const { question, answer, found, sources, documents = [], error, debug, lowConfidence } = item;
   const [showWhy, setShowWhy] = useState(false);
   const [feedbackRating, setFeedbackRating] = useState(null); // 'up' | 'down' | null
   const [comment, setComment] = useState('');
   const [feedbackSaved, setFeedbackSaved] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+
+  const handleDownloadPdf = async () => {
+    setPdfError('');
+    try {
+      await downloadAnswerPdf(sessionId, question, answer, sources);
+    } catch (err) {
+      setPdfError(err.message || 'Could not generate PDF.');
+    }
+  };
 
   const handleFeedback = async (rating) => {
     setFeedbackRating(rating);
@@ -82,7 +93,26 @@ export default function AnswerCard({ item, sessionId, onRetry }) {
             </div>
           </div>
 
-          <SourceList sources={sources} />
+          <SourceList sources={sources} sessionId={sessionId} />
+          {documents.length > 0 && (
+            <section className="space-y-2" aria-label="Original documents from the uploaded export">
+              {documents.map(({ filename }) => (
+                <OriginalPdfAttachment key={filename} sessionId={sessionId} filename={filename} />
+              ))}
+            </section>
+          )}
+          {sessionId && documents.length === 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition cursor-pointer"
+              >
+                Download answer as PDF
+              </button>
+            </div>
+          )}
+          {pdfError && <p className="text-xs text-red-700">{pdfError}</p>}
         </div>
       ) : (
         <div className="rounded-xl bg-gray-50 border border-gray-200/90 p-4 space-y-2">

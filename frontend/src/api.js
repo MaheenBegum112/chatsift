@@ -3,6 +3,7 @@
 
 const USE_MOCK = import.meta.env?.VITE_USE_MOCK !== "false";
 const BASE_URL = import.meta.env?.VITE_API_URL || "http://localhost:8000";
+let authToken = null;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -16,10 +17,16 @@ function createApiError(message, { status = null, isNetworkError = false } = {})
   return err;
 }
 
+export function setAuthToken(token) {
+  authToken = token || null;
+}
+
 async function requestJson(path, options = {}, fallbackPrefix = "Request failed") {
   let response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, options);
+    const headers = new Headers(options.headers || {});
+    if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
+    response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
   } catch {
     throw createApiError(
       `Cannot reach the Chatsift backend at ${BASE_URL}. Make sure the server is running and try again.`,
@@ -45,9 +52,9 @@ async function requestJson(path, options = {}, fallbackPrefix = "Request failed"
       }
     }
 
-    if (response.status === 404 && !errorMsg.toLowerCase().includes("session")) {
+    if (response.status === 404 && path.startsWith("/status/") && !errorMsg.toLowerCase().includes("session")) {
       errorMsg = "Session not found or expired. Please upload your chat again.";
-    } else if (response.status === 409 && !errorMsg.toLowerCase().includes("process")) {
+    } else if (response.status === 409 && path === "/ask" && !errorMsg.toLowerCase().includes("process")) {
       errorMsg = "Your chat is still being processed. Please wait until indexing finishes.";
     }
 
@@ -55,6 +62,29 @@ async function requestJson(path, options = {}, fallbackPrefix = "Request failed"
   }
 
   return await response.json();
+}
+
+export async function authenticate(mode, { name, email, password }) {
+  if (USE_MOCK) {
+    await delay(250);
+    return {
+      id: "mock-student",
+      name: mode === "register" ? name.trim() : email.trim().split("@")[0] || "Student",
+      email: email.trim(),
+      access_token: "mock-token",
+      token_type: "bearer",
+    };
+  }
+
+  return await requestJson(
+    mode === "register" ? "/auth/register" : "/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password }),
+    },
+    mode === "register" ? "Could not create account" : "Sign in failed"
+  );
 }
 
 /**
@@ -210,6 +240,87 @@ export async function askQuestion(sessionId, question) {
     },
     "Failed to get answer"
   );
+}
+
+export async function downloadAnswerPdf(sessionId, question, answer, sources = []) {
+  if (USE_MOCK) {
+    throw createApiError("PDF export is available with the real backend.", { status: 501 });
+  }
+
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}/answer/pdf`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({ session_id: sessionId, question, answer, sources }),
+    });
+  } catch {
+    throw createApiError(
+      `Cannot reach the Chatsift backend at ${BASE_URL}.`,
+      { isNetworkError: true }
+    );
+  }
+
+  if (!response.ok) {
+    let message = `Could not generate PDF (${response.status})`;
+    try {
+      const data = await response.json();
+      if (typeof data?.detail === "string") message = data.detail;
+    } catch {
+      // Keep the fallback message
+    }
+    throw createApiError(message, { status: response.status });
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "chatsift-answer.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function fetchOriginalPdf(sessionId, filename) {
+  let response;
+  try {
+    response = await fetch(
+      `${BASE_URL}/pdf/${encodeURIComponent(sessionId)}/${encodeURIComponent(filename)}`,
+      { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} }
+    );
+  } catch {
+    throw createApiError(`Cannot reach the Chatsift backend at ${BASE_URL}.`, { isNetworkError: true });
+  }
+
+  if (!response.ok) {
+    let message = `Could not load PDF (${response.status})`;
+    try {
+      const data = await response.json();
+      if (typeof data?.detail === "string") message = data.detail;
+    } catch {
+      // Keep the fallback message
+    }
+    throw createApiError(message, { status: response.status });
+  }
+
+  return await response.blob();
+}
+
+export async function downloadOriginalPdf(sessionId, filename) {
+  const blob = await fetchOriginalPdf(sessionId, filename);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**

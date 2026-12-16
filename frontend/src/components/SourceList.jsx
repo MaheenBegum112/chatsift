@@ -2,6 +2,7 @@
 // Collapsible list of source chat messages backing an answer, in clean blue SaaS style.
 
 import { useState } from 'react';
+import OriginalPdfAttachment from './OriginalPdfAttachment.jsx';
 
 function formatTimestamp(timeStr) {
   if (!timeStr) return '';
@@ -18,7 +19,7 @@ function formatTimestamp(timeStr) {
   return timeStr;
 }
 
-export default function SourceList({ sources = [] }) {
+export default function SourceList({ sources = [], sessionId }) {
   // Always call hooks unconditionally before early returns
   const [isExpanded, setIsExpanded] = useState((sources?.length || 0) <= 3);
 
@@ -75,6 +76,12 @@ export default function SourceList({ sources = [] }) {
               <p className="text-gray-800 font-mono text-[12px] whitespace-pre-wrap bg-white rounded-lg p-2.5 border border-gray-200/80 shadow-2xs">
                 "{src.text}"
               </p>
+              {src.kind === 'pdf' && sessionId && src.attachment && (
+                <OriginalPdfAttachment
+                  sessionId={sessionId}
+                  filename={src.attachment}
+                />
+              )}
             </div>
           ))}
         </div>

@@ -181,6 +181,7 @@ export default function UploadView({ user, preloadedSample = null, onUploadSucce
           messages: totalMessages,
           chunks: totalChunks,
           media: data.media || null,
+          pdfFiles: data.pdf_files || [],
           isSample: isSampleChat,
         });
       }

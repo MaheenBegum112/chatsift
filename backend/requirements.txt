@@ -11,3 +11,8 @@ opencv-python-headless==5.1.0.95
 Pillow==13.0.0
 pytesseract==0.3.13
 rank-bm25
+reportlab>=4.2,<5
+pymongo>=4.6,<5
+dnspython>=2.7,<3
+PyJWT>=2.8,<3
+argon2-cffi>=23.1,<26

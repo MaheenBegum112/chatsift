@@ -1,5 +1,8 @@
 import json
+import html
+import io
 import os
+import re
 import threading
 import time
 import uuid
@@ -8,11 +11,15 @@ from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
+import auth
 import media
 import rag
 from anonymize import Anonymizer
@@ -32,6 +39,7 @@ def parse_allowed_origins(raw: str | None = None) -> list[str]:
 
 
 app = FastAPI(title="Chatsift")
+app.include_router(auth.router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -44,6 +52,20 @@ MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "500"))
 SESSION_TTL_MINUTES = float(os.getenv("SESSION_TTL_MINUTES", "120"))
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
+_DOCUMENT_REQUEST_RE = re.compile(
+    r"\b(?:return|give|send|share|provide|download|open|show|fetch|get|retrieve|want|need)\b"
+    r".{0,80}\b(?:pdfs?|documents?|files?|attachments?)\b"
+    r"|\b(?:pdfs?|documents?|files?|attachments?)\b.{0,80}"
+    r"\b(?:return|give|send|share|provide|download|open|show|fetch|get|retrieve|want|need)\b",
+    re.IGNORECASE,
+)
+_PDF_NAME_STOP_WORDS = {
+    "a", "all", "an", "and", "attachment", "attachments", "document", "documents",
+    "download", "each", "every", "export", "fetch", "file", "files", "from", "get",
+    "give", "me", "my", "need", "of", "open", "original", "pdf", "pdfs", "please",
+    "provide", "return", "retrieve", "send", "share", "show", "the", "uploaded", "want",
+}
+_PDF_NAME_TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 
 rate_limiter = RateLimiter(limit_per_minute=RATE_LIMIT_PER_MINUTE)
 
@@ -77,11 +99,43 @@ class StudyRequest(BaseModel):
     topic: str
 
 
+class AnswerPdfRequest(BaseModel):
+    session_id: str
+    question: str
+    answer: str
+    sources: list[dict[str, Any]] = []
+
+
 def _client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
+
+
+def _requested_pdf_files(question: str, filenames: list[str]) -> list[str]:
+    """Choose PDFs named or described by the question; generic requests include all PDFs."""
+    normalized_question = question.casefold()
+    exact_matches = [name for name in filenames if name.casefold() in normalized_question]
+    if exact_matches:
+        return exact_matches
+
+    terms = {
+        term.casefold()
+        for term in _PDF_NAME_TOKEN_RE.findall(question)
+        if term.casefold() not in _PDF_NAME_STOP_WORDS
+    }
+    if not terms:
+        return filenames
+
+    return [
+        name
+        for name in filenames
+        if terms.intersection(
+            term.casefold()
+            for term in _PDF_NAME_TOKEN_RE.findall(Path(name).stem)
+        )
+    ]
 
 
 @app.middleware("http")
@@ -183,6 +237,7 @@ def health() -> dict[str, str]:
 async def upload(
     request: Request,
     background_tasks: BackgroundTasks,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
     file: UploadFile = File(...),
     consent: str = Form("false"),
     media_ai_consent: str = Form("false"),
@@ -203,9 +258,10 @@ async def upload(
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
     media_summary: dict[str, int] | None = None
+    pdf_files: dict[str, bytes] = {}
     if filename.endswith(".zip"):
         try:
-            messages, media_summary = media.process_zip_export(
+            messages, media_summary, pdf_files = media.process_zip_export_with_files(
                 data,
                 media_ai_consent=(media_ai_consent == "true"),
             )
@@ -242,6 +298,9 @@ async def upload(
             "media": media_summary,
             "messages": {m.id: m for m in messages},
             "anon": anon,
+            "pdf_files": pdf_files,
+            "upload_format": "zip" if filename.endswith(".zip") else "txt",
+            "user_id": current_user["id"],
             "last_accessed": time.monotonic(),
         }
 
@@ -254,15 +313,19 @@ async def upload(
     }
     if media_summary is not None:
         resp["media"] = media_summary
+    resp["pdf_files"] = sorted(pdf_files)
     return resp
 
 
 @app.get("/status/{session_id}")
-def get_status(session_id: str) -> dict[str, Any]:
+def get_status(
+    session_id: str,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
     cleanup_expired_sessions()
     with _SESSIONS_LOCK:
         session = SESSIONS.get(session_id)
-        if session is None:
+        if session is None or session.get("user_id") != current_user["id"]:
             raise HTTPException(status_code=404, detail="Session not found. Please upload your chat again.")
         session["last_accessed"] = time.monotonic()
         payload: dict[str, Any] = {
@@ -278,7 +341,11 @@ def get_status(session_id: str) -> dict[str, Any]:
 
 
 @app.post("/ask")
-def ask(request: Request, req: AskRequest) -> dict[str, Any]:
+def ask(
+    request: Request,
+    req: AskRequest,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
     cleanup_expired_sessions()
     if not rate_limiter.allow(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
@@ -294,7 +361,7 @@ def ask(request: Request, req: AskRequest) -> dict[str, Any]:
 
     with _SESSIONS_LOCK:
         session = SESSIONS.get(req.session_id)
-        if session is None:
+        if session is None or session.get("user_id") != current_user["id"]:
             raise HTTPException(status_code=404, detail="Session not found. Please upload your chat again.")
         if session["status"] == "processing":
             raise HTTPException(
@@ -309,6 +376,68 @@ def ask(request: Request, req: AskRequest) -> dict[str, Any]:
         session["last_accessed"] = time.monotonic()
         messages = session["messages"]
         anon = session["anon"]
+        pdf_files = session.get("pdf_files") or {}
+        upload_format = session.get("upload_format", "txt")
+
+    if _DOCUMENT_REQUEST_RE.search(question):
+        filenames = sorted(pdf_files)
+        documents = _requested_pdf_files(question, filenames)
+        if documents:
+            return {
+                "answer": "Here are the original PDF documents from your uploaded export.",
+                "found": True,
+                "sources": [],
+                "documents": [{"filename": name} for name in documents],
+            }
+        if filenames:
+            return {
+                "answer": "I couldn't find an uploaded PDF matching that request. Available PDFs: "
+                + ", ".join(filenames),
+                "found": False,
+                "sources": [],
+                "documents": [],
+            }
+        mentioned_pdfs = sorted({
+            message.attachment
+            for message in messages.values()
+            if (message.attachment or "").lower().endswith(".pdf")
+        })
+        if mentioned_pdfs:
+            filenames_text = ", ".join(mentioned_pdfs)
+            if upload_format == "zip":
+                explanation = (
+                    "The chat mentions these PDF attachments, but the uploaded ZIP doesn't contain "
+                    f"their original files: {filenames_text}. Re-export the chat with \"Include media\" "
+                    "and check that the PDFs are included in the ZIP."
+                )
+            else:
+                explanation = (
+                    "I found PDF attachment names in the chat, but this .txt file doesn't contain "
+                    f"the original files: {filenames_text}. Upload the WhatsApp \"Include media\" "
+                    ".zip export to retrieve the PDFs themselves."
+                )
+            return {
+                "answer": explanation,
+                "found": False,
+                "sources": [],
+                "documents": [],
+            }
+        if upload_format == "zip":
+            explanation = (
+                "The uploaded ZIP contains no original PDF files. Re-export the chat with "
+                "\"Include media\" and check that the PDFs are included in the ZIP."
+            )
+        else:
+            explanation = (
+                "This .txt upload contains no original PDF files. Upload the WhatsApp "
+                "\"Include media\" .zip export to retrieve PDFs."
+            )
+        return {
+            "answer": explanation,
+            "found": False,
+            "sources": [],
+            "documents": [],
+        }
 
     try:
         result = rag.answer(req.session_id, question, messages, anon)
@@ -318,9 +447,113 @@ def ask(request: Request, req: AskRequest) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"The AI service failed: {e}")
 
 
-@app.delete("/data/{session_id}")
-def delete_data(session_id: str) -> dict[str, bool]:
+@app.get("/pdf/{session_id}/{filename}")
+def download_original_pdf(
+    session_id: str,
+    filename: str,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> Response:
     cleanup_expired_sessions()
+    with _SESSIONS_LOCK:
+        session = SESSIONS.get(session_id)
+        if session is None or session.get("user_id") != current_user["id"]:
+            raise HTTPException(status_code=404, detail="Session not found. Please upload your chat again.")
+        if session["status"] == "processing":
+            raise HTTPException(status_code=409, detail="Your chat is still being processed.")
+        if session["status"] == "error":
+            raise HTTPException(status_code=502, detail="Chat processing failed.")
+        pdf_files = session.get("pdf_files") or {}
+        pdf_bytes = pdf_files.get(filename)
+        session["last_accessed"] = time.monotonic()
+
+    if pdf_bytes is None:
+        raise HTTPException(status_code=404, detail="PDF not found in this chat session.")
+
+    safe_name = filename.replace('"', "")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
+    )
+
+
+@app.post("/answer/pdf")
+def create_answer_pdf(
+    request: Request,
+    req: AnswerPdfRequest,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> Response:
+    cleanup_expired_sessions()
+    if not rate_limiter.allow(_client_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
+
+    _get_ready_session(req.session_id, current_user["id"])
+    question = req.question.strip()
+    answer = req.answer.strip()
+    if not question or not answer:
+        raise HTTPException(status_code=400, detail="Question and answer are required.")
+
+    buffer = io.BytesIO()
+    styles = getSampleStyleSheet()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        rightMargin=54,
+        leftMargin=54,
+        topMargin=54,
+        bottomMargin=54,
+        title="ChatSift Answer",
+    )
+    story = [
+        Paragraph("ChatSift Answer", styles["Title"]),
+        Spacer(1, 12),
+        Paragraph("<b>Question</b>", styles["Heading2"]),
+        Paragraph(html.escape(question), styles["BodyText"]),
+        Spacer(1, 10),
+        Paragraph("<b>Answer</b>", styles["Heading2"]),
+        Paragraph(html.escape(answer).replace("\n", "<br/>"), styles["BodyText"]),
+    ]
+
+    if req.sources:
+        story.extend([Spacer(1, 12), Paragraph("<b>Sources</b>", styles["Heading2"])])
+        for index, source in enumerate(req.sources, start=1):
+            sender = html.escape(str(source.get("sender") or "Unknown"))
+            time_text = html.escape(str(source.get("time") or ""))
+            text = html.escape(str(source.get("text") or "")).replace("\n", "<br/>")
+            attachment = html.escape(str(source.get("attachment") or ""))
+            attachment_text = f"<br/><i>Attachment: {attachment}</i>" if attachment else ""
+            story.append(
+                Paragraph(
+                    f"<b>{index}. {sender}</b>"
+                    f"{f' - {time_text}' if time_text else ''}"
+                    f"<br/>{text}{attachment_text}",
+                    styles["BodyText"],
+                )
+            )
+            story.append(Spacer(1, 8))
+
+    doc.build(story)
+    pdf_bytes = buffer.getvalue()
+    if not pdf_bytes:
+        raise HTTPException(status_code=500, detail="Could not generate the PDF.")
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="chatsift-answer.pdf"'},
+    )
+
+
+@app.delete("/data/{session_id}")
+def delete_data(
+    session_id: str,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, bool]:
+    cleanup_expired_sessions()
+    with _SESSIONS_LOCK:
+        session = SESSIONS.get(session_id)
+        if session is not None and session.get("user_id") != current_user["id"]:
+            raise HTTPException(status_code=404, detail="Session not found. Please upload your chat again.")
     rag.delete_session(session_id)
     with _SESSIONS_LOCK:
         SESSIONS.pop(session_id, None)
@@ -328,7 +561,10 @@ def delete_data(session_id: str) -> dict[str, bool]:
 
 
 @app.post("/feedback")
-def submit_feedback(req: FeedbackRequest) -> dict[str, bool]:
+def submit_feedback(
+    req: FeedbackRequest,
+    _current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, bool]:
     """Store thumbs up/down rating and optional comment (never question, answer, or session_id)."""
     feedback_path = Path(os.getenv("FEEDBACK_FILE", "feedback.jsonl"))
     entry: dict[str, Any] = {
@@ -343,11 +579,11 @@ def submit_feedback(req: FeedbackRequest) -> dict[str, bool]:
     return {"saved": True}
 
 
-def _get_ready_session(session_id: str) -> dict[str, Any]:
+def _get_ready_session(session_id: str, user_id: str) -> dict[str, Any]:
     cleanup_expired_sessions()
     with _SESSIONS_LOCK:
         session = SESSIONS.get(session_id)
-        if session is None:
+        if session is None or session.get("user_id") != user_id:
             raise HTTPException(status_code=404, detail="Session not found. Please upload your chat again.")
         if session["status"] == "processing":
             raise HTTPException(status_code=409, detail="Your chat is still being processed. Please wait until it finishes.")
@@ -358,7 +594,11 @@ def _get_ready_session(session_id: str) -> dict[str, Any]:
 
 
 @app.post("/notes")
-def create_notes(request: Request, req: StudyRequest) -> dict[str, Any]:
+def create_notes(
+    request: Request,
+    req: StudyRequest,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
     if not rate_limiter.allow(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
     topic = req.topic.strip()
@@ -366,7 +606,7 @@ def create_notes(request: Request, req: StudyRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please enter a topic.")
     if len(topic) > MAX_QUESTION_CHARS:
         raise HTTPException(status_code=400, detail=f"Topic is too long (max {MAX_QUESTION_CHARS} characters).")
-    session = _get_ready_session(req.session_id)
+    session = _get_ready_session(req.session_id, current_user["id"])
     try:
         return rag.generate_notes(req.session_id, topic, session["messages"], session["anon"])
     except Exception as e:
@@ -374,7 +614,11 @@ def create_notes(request: Request, req: StudyRequest) -> dict[str, Any]:
 
 
 @app.post("/flashcards")
-def create_flashcards(request: Request, req: StudyRequest) -> dict[str, Any]:
+def create_flashcards(
+    request: Request,
+    req: StudyRequest,
+    current_user: dict[str, str] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
     if not rate_limiter.allow(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
     topic = req.topic.strip()
@@ -382,7 +626,7 @@ def create_flashcards(request: Request, req: StudyRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please enter a topic.")
     if len(topic) > MAX_QUESTION_CHARS:
         raise HTTPException(status_code=400, detail=f"Topic is too long (max {MAX_QUESTION_CHARS} characters).")
-    session = _get_ready_session(req.session_id)
+    session = _get_ready_session(req.session_id, current_user["id"])
     try:
         return rag.generate_flashcards(req.session_id, topic, session["messages"], session["anon"])
     except Exception as e:

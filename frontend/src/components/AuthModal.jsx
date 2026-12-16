@@ -2,6 +2,7 @@
 // Student authentication modal (Login / Sign Up) in clean modern SaaS styling.
 
 import { useEffect, useState } from 'react';
+import { authenticate, USE_MOCK } from '../api.js';
 import Logo from './Logo.jsx';
 
 export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAuthSuccess }) {
@@ -10,6 +11,7 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -20,7 +22,7 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -35,16 +37,25 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
       return;
     }
 
-    // Successful in-memory student auth
-    onAuthSuccess({
-      name: mode === 'register' ? name.trim() : targetEmail.split('@')[0] || 'Student',
-      email: targetEmail,
-    });
+    setIsSubmitting(true);
+    try {
+      const user = await authenticate(mode, {
+        name: mode === 'register' ? name.trim() : undefined,
+        email: targetEmail,
+        password,
+      });
+      onAuthSuccess(user);
+    } catch (err) {
+      setError(err.message || 'Authentication failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Instant 1-click demo student sign-in
   const handleQuickDemo = () => {
     onAuthSuccess({
+      access_token: 'mock-token',
       name: 'Alex Student',
       email: 'alex.student@university.edu',
     });
@@ -130,6 +141,8 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                maxLength={100}
+                required
                 placeholder="e.g. Alex Johnson"
                 className="w-full bg-slate-50 border border-gray-300 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
               />
@@ -158,6 +171,8 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={mode === 'register' ? 8 : undefined}
+              maxLength={128}
               placeholder="••••••••"
               required
               className="w-full bg-slate-50 border border-gray-300 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
@@ -166,34 +181,37 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onAu
 
           <button
             type="submit"
+            disabled={isSubmitting}
             className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl text-sm shadow-sm transition cursor-pointer mt-2"
           >
-            {mode === 'login' ? 'Sign In →' : 'Create Account →'}
+            {isSubmitting ? 'Please wait...' : mode === 'login' ? 'Sign In →' : 'Create Account →'}
           </button>
         </form>
 
-        {/* Divider */}
-        <div className="relative my-5">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-200"></div>
-          </div>
-          <div className="relative flex justify-center text-xs">
-            <span className="bg-white px-3 text-slate-400 font-medium">Or continue with</span>
-          </div>
-        </div>
+        {USE_MOCK && (
+          <>
+            <div className="relative my-5">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-200"></div>
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="bg-white px-3 text-slate-400 font-medium">Or continue with</span>
+              </div>
+            </div>
 
-        {/* One-Click Quick Demo Sign In Button */}
-        <button
-          type="button"
-          onClick={handleQuickDemo}
-          className="w-full bg-slate-50 hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-gray-200 hover:border-blue-300 font-semibold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
-        >
-          <span>⚡</span>
-          <span>1-Click Demo Student Sign In</span>
-        </button>
+            <button
+              type="button"
+              onClick={handleQuickDemo}
+              className="w-full bg-slate-50 hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-gray-200 hover:border-blue-300 font-semibold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+            >
+              <span>⚡</span>
+              <span>1-Click Demo Student Sign In</span>
+            </button>
+          </>
+        )}
 
         <p className="text-[11px] text-slate-400 text-center mt-4">
-          Chat content and credentials remain strictly in React memory and are never persisted to disk or cloud storage.
+          Passwords are securely hashed before storage. Uploaded chat content stays in memory and expires with your session.
         </p>
       </div>
     </div>

@@ -13,6 +13,7 @@ from chunker import chunk_messages
 
 def test_embed_retries_on_429_and_reports_progress(monkeypatch):
     rag._embed_window.clear()
+    monkeypatch.setattr(rag, "EMBED_MODEL", "gemini-embedding-001")
     calls = {"n": 0}
     sleeps = []
 
@@ -55,6 +56,57 @@ def test_embed_404_gives_helpful_model_hint(monkeypatch):
     monkeypatch.setattr(rag, "_get_client", lambda: FakeClient())
     with pytest.raises(RuntimeError, match="EMBED_MODEL"):
         rag.embed(["hello"], use_cache=False)
+
+
+def test_embedding_2_requests_one_vector_per_text(monkeypatch):
+    rag._embed_window.clear()
+    monkeypatch.setattr(rag, "EMBED_MODEL", "gemini-embedding-2")
+    calls = []
+
+    class FakeClient:
+        class models:
+            @staticmethod
+            def embed_content(model, contents):
+                calls.append((model, contents))
+                return SimpleNamespace(
+                    embeddings=[SimpleNamespace(values=[float(len(contents)), 1.0])]
+                )
+
+    monkeypatch.setattr(rag, "_get_client", lambda: FakeClient())
+    vectors = rag.embed(["first text", "second text"], use_cache=False)
+
+    assert calls == [
+        ("gemini-embedding-2", "first text"),
+        ("gemini-embedding-2", "second text"),
+    ]
+    assert vectors == [[10.0, 1.0], [11.0, 1.0]]
+
+
+def test_embedding_quota_waits_for_token_window(monkeypatch):
+    rag._embed_window.clear()
+    monkeypatch.setattr(rag, "EMBED_PER_MINUTE", 90)
+    monkeypatch.setattr(rag, "EMBED_TOKENS_PER_MINUTE", 10)
+    monkeypatch.setattr(rag.time, "monotonic", lambda: 100.0)
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        rag._embed_window.clear()
+
+    monkeypatch.setattr(rag.time, "sleep", fake_sleep)
+    rag._embed_window.append((50.0, 1, 8))
+
+    rag._wait_for_embed_quota(5)
+
+    assert sleeps == [10.05]
+    assert rag._embed_window[-1][1:] == (1, 5)
+
+
+def test_rate_limit_retry_delay_uses_provider_hint():
+    exc = RuntimeError("429 RESOURCE_EXHAUSTED retryDelay: '19s'")
+
+    assert rag._rate_limit_retry_delay(exc, 0) == 19
+    assert rag._rate_limit_retry_delay(RuntimeError("429"), 2) == 8
 
 
 def test_answer_anonymizes_before_gemini_and_restores_names(monkeypatch):
